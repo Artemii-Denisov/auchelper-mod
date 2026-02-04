@@ -1,0 +1,30 @@
+{
+	"schemaVersion": 1,
+	"id": "auchelper",
+	"version": "${version}",
+	"name": "AucHelper Pro",
+	"description": "Trading helper overlay for auctions.",
+	"authors": [
+		"Me"
+	],
+	"contact": {
+		"homepage": "https://fabricmc.net/",
+		"sources": "https://github.com/FabricMC/fabric-example-mod"
+	},
+	"license": "CC0-1.0",
+	"icon": "assets/auchelper/icon.png",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"com.auchelper.client.AucHelperClient"
+		]
+	},
+	"mixins": [
+		"auchelper.mixins.json"
+	],
+	"depends": {
+		"fabricloader": ">=0.11.3",
+		"minecraft": "1.16.5",
+		"java": ">=8"
+	}
+}

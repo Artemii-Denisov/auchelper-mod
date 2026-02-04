@@ -1,0 +1,18 @@
+# Gradle files
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# IDEA files
+.idea/
+*.iml
+*.iws
+*.ipr
+out/
+
+# Fabric
+run/
+
+# OS junk
+.DS_Store
+Thumbs.db

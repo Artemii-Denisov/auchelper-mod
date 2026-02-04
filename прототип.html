@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AucHelper Pro - Прототип v6.1</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Minecraftia&display=swap" rel="stylesheet">
+    <style>
+        /* Загрузка пиксельного шрифта для классической темы */
+        @font-face {
+            font-family: 'Minecraftia';
+            src: url('https://raw.githubusercontent.com/alex-saunders/minecraftia/master/web/minecraftia.woff2') format('woff2'),
+                 url('https://raw.githubusercontent.com/alex-saunders/minecraftia/master/web/minecraftia.woff') format('woff');
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #4a4a4a; /* Добавлен запасной фоновый цвет */
+            background-image: url('https://placehold.co/1920x1080/4a4a4a/ffffff?text=Game+Process+(Background)'); /* URL обновлен */
+            background-size: cover;
+            background-position: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+        }
+
+        /* Общие стили для окна мода */
+        #mod-window {
+            position: absolute;
+            width: 320px;
+            border-radius: 0.5rem;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+            backdrop-filter: blur(10px);
+            display: flex;
+            flex-direction: column;
+            transition: min-height 0.3s ease-in-out;
+        }
+        
+        #mod-window.is-collapsed {
+            min-height: 0 !important;
+        }
+        #mod-window.is-collapsed #mod-body, #mod-window.is-collapsed #footer-actions {
+            display: none;
+        }
+        #mod-window:not(.is-collapsed) #collapsed-view {
+             display: none;
+        }
+
+        #mod-header {
+            cursor: move;
+            user-select: none;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px 12px;
+            flex-shrink: 0;
+        }
+
+        /* Темы */
+        .theme-dark { background-color: rgba(30, 41, 59, 0.85); color: #e2e8f0; border: 1px solid #475569; }
+        .theme-dark .tab-button.active { background-color: #334155; }
+        .theme-dark .tab-button:not(.active):hover { background-color: #475569; }
+        .theme-dark input, .theme-dark select, .theme-dark .output-field { background-color: #1e293b; border-color: #475569; color: #e2e8f0; }
+        .theme-dark .btn-primary { background-color: #3b82f6; color: white; }
+        .theme-dark .btn-primary:hover { background-color: #2563eb; }
+        .theme-dark .btn-secondary { background-color: #475569; color: #e2e8f0; }
+        .theme-dark .btn-secondary:hover { background-color: #64748b; }
+
+        .theme-light { background-color: rgba(241, 245, 249, 0.85); color: #1e293b; border: 1px solid #cbd5e1; }
+        .theme-light .tab-button.active { background-color: #e2e8f0; }
+        .theme-light .tab-button:not(.active):hover { background-color: #f1f5f9; }
+        .theme-light input, .theme-light select, .theme-light .output-field { background-color: #ffffff; border-color: #cbd5e1; color: #1e293b; }
+        .theme-light .btn-primary { background-color: #3b82f6; color: white; }
+        .theme-light .btn-primary:hover { background-color: #2563eb; }
+        .theme-light .btn-secondary { background-color: #e2e8f0; color: #1e293b; }
+        .theme-light .btn-secondary:hover { background-color: #cbd5e1; }
+
+        .theme-classic {
+            font-family: 'Minecraftia', sans-serif;
+            background-color: #C6C6C6; border: 2px solid; border-image-slice: 2; border-image-width: 2; border-image-repeat: stretch;
+            border-image-source: url("data:image/svg+xml,%3csvg version='1.1' xmlns='http://www.w3.org/2000/svg' viewBox='0 0 6 6'%3e%3cstyle%3e.st0{fill:%23555555} .st1{fill:%23FFFFFF} .st2{fill:%23000000}%3c/style%3e%3cpath class='st0' d='M0 1v4h1V1H0z M5 1v4h1V1H5z M1 0h4v1H1V0z M1 5h4v1H1V5z'/%3e%3crect x='1' y='1' class='st1' width='4' height='4'/%3e%3cpolygon class='st2' points='1,1 2,1 2,2 1,2'/%3e%3c/svg%3e");
+            border-image-outset: 2; color: #212121; image-rendering: pixelated;
+        }
+        .theme-classic #mod-header { background-color: #C6C6C6; }
+        .theme-classic .tab-button, .theme-classic .btn-primary, .theme-classic .btn-secondary {
+            border: 2px solid; border-image-slice: 2; border-image-width: 2; border-image-repeat: stretch;
+            border-image-source: url("data:image/svg+xml,%3csvg version='1.1' xmlns='http://www.w3.org/2000/svg' viewBox='0 0 6 6'%3e%3cstyle%3e.st0{fill:%23FFFFFF} .st1{fill:%23555555} .st2{fill:%23000000}%3c/style%3e%3cpath class='st0' d='M0 1v4h1V1H0z M5 1v4h1V1H5z M1 0h4v1H1V0z M1 5h4v1H1V5z'/%3e%3crect x='1' y='1' class='st1' width='4' height='4'/%3e%3cpolygon class='st2' points='1,1 2,1 2,2 1,2'/%3e%3c/svg%3e");
+            background: #8B8B8B; color: #E0E0E0; text-shadow: 2px 2px #00000080;
+        }
+        .theme-classic .tab-button.active, .theme-classic .btn-primary:active, .theme-classic .btn-secondary:active {
+             border-image-source: url("data:image/svg+xml,%3csvg version='1.1' xmlns='http://www.w3.org/2000/svg' viewBox='0 0 6 6'%3e%3cstyle%3e.st0{fill:%23555555} .st1{fill:%23FFFFFF} .st2{fill:%23000000}%3c/style%3e%3cpath class='st0' d='M0 1v4h1V1H0z M5 1v4h1V1H5z M1 0h4v1H1V0z M1 5h4v1H1V5z'/%3e%3crect x='1' y='1' class='st1' width='4' height='4'/%3e%3cpolygon class='st2' points='1,1 2,1 2,2 1,2'/%3e%3c/svg%3e");
+        }
+        .theme-classic input, .theme-classic select, .theme-classic .output-field {
+            border: 2px solid; border-image-slice: 2; border-image-width: 2; border-image-repeat: stretch;
+            border-image-source: url("data:image/svg+xml,%3csvg version='1.1' xmlns='http://www.w3.org/2000/svg' viewBox='0 0 6 6'%3e%3cstyle%3e.st0{fill:%23555555} .st1{fill:%23FFFFFF} .st2{fill:%23000000}%3c/style%3e%3cpath class='st0' d='M0 1v4h1V1H0z M5 1v4h1V1H5z M1 0h4v1H1V0z M1 5h4v1H1V5z'/%3e%3crect x='1' y='1' class='st1' width='4' height='4'/%3e%3cpolygon class='st2' points='1,1 2,1 2,2 1,2'/%3e%3c/svg%3e");
+            background: #8B8B8B; color: #FFF; text-shadow: 2px 2px #00000080;
+        }
+
+        .header-icon {
+            cursor: pointer; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; transition: background-color 0.2s;
+        }
+        .header-icon:hover { background-color: rgba(255,255,255,0.1); }
+        .header-icon.pinned { color: #3b82f6; }
+
+        #toast {
+            position: fixed; bottom: -100px; left: 50%; transform: translateX(-50%); padding: 12px 24px; border-radius: 6px; background-color: #22c55e;
+            color: white; font-weight: 500; box-shadow: 0 4px 15px rgba(0,0,0,0.2); transition: bottom 0.5s ease-in-out; z-index: 1000;
+        }
+    </style>
+</head>
+<body class="bg-gray-700 text-white">
+    <!-- ОКНО АКТИВАЦИИ -->
+    <div id="license-modal" class="hidden fixed inset-0 bg-black/80 flex items-center justify-center z-50">
+        <div class="theme-dark p-6 rounded-lg shadow-xl w-full max-w-md space-y-4">
+            <h2 class="text-xl font-bold">Активация AucHelper Pro</h2>
+            <p class="text-sm opacity-80">Пожалуйста, введите ключ активации, полученный от Telegram-бота.</p>
+            <div>
+                <label class="text-xs opacity-70">Ключ активации</label>
+                <input id="license-key" type="text" class="w-full p-2 rounded border text-lg" placeholder="XXXX-XXXX-XXXX-XXXX">
+            </div>
+            <button id="activate-button" class="w-full btn-primary py-2 rounded font-semibold mt-2">Активировать</button>
+        </div>
+    </div>
+    
+    <!-- ОКНО ПОДТВЕРЖДЕНИЯ -->
+    <div id="confirmation-modal" class="hidden fixed inset-0 bg-black/80 flex items-center justify-center z-50">
+        <div id="confirmation-content" class="p-6 rounded-lg shadow-xl w-full max-w-sm space-y-4">
+            <p id="confirmation-message" class="text-center">Вы уверены?</p>
+            <div class="flex gap-4 justify-center">
+                <button id="confirm-yes" class="btn-primary px-6 py-2 rounded">Да</button>
+                <button id="confirm-no" class="btn-secondary px-6 py-2 rounded">Нет</button>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- Главное окно мода -->
+    <div id="mod-window" class="theme-dark" style="min-height: 480px;">
+        <div id="mod-header">
+            <span class="font-bold">AucHelper Pro</span>
+            <div class="flex items-center space-x-2">
+                <i id="pin-button" class="fa-solid fa-thumbtack header-icon" title="Закрепить/Открепить окно"></i>
+                <i id="collapse-button" class="fa-solid fa-minus header-icon" title="Свернуть/Развернуть"></i>
+                <i id="settings-button" class="fa-solid fa-gear header-icon" title="Настройки"></i>
+                <i id="close-button" class="fa-solid fa-times header-icon" title="Закрыть (Лев. Alt)"></i>
+            </div>
+        </div>
+        
+        <!-- СВЕРНУТЫЙ ВИД -->
+        <div id="collapsed-view" class="p-3 space-y-2">
+             <div>
+                <label class="text-xs opacity-70">Итоговая цена</label>
+                <div id="collapsed-price-output" class="output-field w-full p-2 rounded border text-lg font-bold min-h-[44px]"></div>
+            </div>
+            <div class="flex gap-3">
+                <button id="copy-result-button-collapsed" class="btn-secondary flex-1 py-2 rounded font-semibold">Копировать</button>
+                <button id="list-item-button-collapsed" class="btn-primary flex-1 py-2 rounded font-semibold">Выставить</button>
+            </div>
+        </div>
+
+        <!-- Тело окна с вкладками -->
+        <div id="mod-body" class="p-3 border-t border-b border-gray-600/50">
+            <div class="flex mb-3 rounded-md bg-slate-800/50 p-1">
+                <button data-tab="calculation-tab" class="tab-button flex-1 px-3 py-1 text-sm font-semibold rounded active">Расчет</button>
+                <button data-tab="calculator-tab" class="tab-button flex-1 px-3 py-1 text-sm font-semibold rounded">Калькулятор</button>
+            </div>
+            <div id="tab-content">
+                <div id="calculation-tab" class="tab-pane active space-y-3">
+                    <!-- Режим 1: От цены за штуку -->
+                    <div id="mode-per-item" class="space-y-3">
+                        <div>
+                            <label class="text-xs opacity-70">Цена за штуку (к/м)</label>
+                            <input id="price-per-item" type="text" class="w-full p-2 rounded border text-lg" placeholder="10k">
+                        </div>
+                        <div class="flex gap-2">
+                            <input id="quantity-per-item" type="number" class="w-full p-2 rounded border text-lg" placeholder="64">
+                            <div class="grid grid-cols-2 gap-1">
+                                <button class="quantity-shortcut btn-secondary text-xs rounded p-1">16</button> <button class="quantity-shortcut btn-secondary text-xs rounded p-1">32</button>
+                                <button class="quantity-shortcut btn-secondary text-xs rounded p-1">64</button> <button id="hand-shortcut" title="Взять из руки (симуляция: 27)" class="quantity-shortcut btn-secondary text-xs rounded p-1">✋</button>
+                            </div>
+                        </div>
+                        <div>
+                            <label class="text-xs opacity-70">Итоговая цена</label>
+                            <div id="total-price-output" class="output-field w-full p-2 rounded border text-lg font-bold min-h-[44px]"></div>
+                        </div>
+                    </div>
+                    <!-- Режим 2: От общей цены -->
+                    <div id="mode-total" class="hidden space-y-3">
+                        <div>
+                             <label class="text-xs opacity-70">Расчет цены за штуку</label>
+                             <div class="flex gap-2">
+                                <input id="total-price-input" type="text" class="w-1/2 p-2 rounded border" placeholder="Общая цена">
+                                <input id="quantity-total" type="number" class="w-1/2 p-2 rounded border" placeholder="Кол-во">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="text-xs opacity-70">Рассчитанная цена за шт.</label>
+                            <div id="calculated-price-per-item-output" class="output-field w-full p-2 rounded border min-h-[38px] text-sm flex items-center"></div>
+                        </div>
+                        <div>
+                            <label class="text-xs opacity-70">Количество для продажи</label>
+                            <input id="quantity-to-sell" type="number" class="w-full p-2 rounded border text-lg" placeholder="Ваше кол-во">
+                        </div>
+                        <div>
+                            <label class="text-xs opacity-70">Итоговая цена для продажи</label>
+                            <div id="final-price-for-sale-output" class="output-field w-full p-2 rounded border text-lg font-bold min-h-[44px]"></div>
+                        </div>
+                    </div>
+                    <hr class="border-gray-600/50">
+                    <div class="space-y-2">
+                        <label class="text-xs opacity-70">Быстрая корректировка</label>
+                        <div class="flex gap-2">
+                            <input id="adjustment-value" type="text" class="w-full p-2 rounded border" placeholder="Значение">
+                            <button id="adjustment-unit-toggle" class="btn-secondary w-14 rounded text-lg">%</button>
+                            <button id="adjust-minus" class="btn-secondary w-10 rounded text-lg">-</button> <button id="adjust-plus" class="btn-secondary w-10 rounded text-lg">+</button>
+                        </div>
+                    </div>
+                </div>
+                <div id="calculator-tab" class="tab-pane hidden">
+                    <div class="bg-slate-900/50 rounded p-2 space-y-2">
+                        <div id="calc-display" class="text-right text-3xl p-3 rounded bg-slate-950/50 break-all">0</div>
+                        <div class="grid grid-cols-4 gap-2">
+                            <button class="calc-btn btn-secondary py-3" data-op="clear">C</button> <button class="calc-btn btn-secondary py-3" data-op="divide">/</button> <button class="calc-btn btn-secondary py-3" data-op="multiply">*</button> <button class="calc-btn btn-secondary py-3" data-op="subtract">-</button>
+                            <button class="calc-btn btn-secondary py-3" data-num="7">7</button> <button class="calc-btn btn-secondary py-3" data-num="8">8</button> <button class="calc-btn btn-secondary py-3" data-num="9">9</button> <button class="calc-btn btn-secondary py-3 row-span-2" data-op="add">+</button>
+                            <button class="calc-btn btn-secondary py-3" data-num="4">4</button> <button class="calc-btn btn-secondary py-3" data-num="5">5</button> <button class="calc-btn btn-secondary py-3" data-num="6">6</button>
+                            <button class="calc-btn btn-secondary py-3" data-num="1">1</button> <button class="calc-btn btn-secondary py-3" data-num="2">2</button> <button class="calc-btn btn-secondary py-3" data-num="3">3</button> <button class="calc-btn btn-secondary py-3 row-span-2" data-op="equals">=</button>
+                            <button class="calc-btn btn-secondary py-3 col-span-2" data-num="0">0</button> <button class="calc-btn btn-secondary py-3" data-num=".">.</button>
+                        </div>
+                         <button id="copy-calc-result" class="btn-secondary w-full mt-2 py-2">Копировать в "Итоговую цену"</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="footer-actions" class="p-3 flex gap-3 mt-auto">
+            <button id="copy-result-button" class="btn-secondary flex-1 py-2 rounded font-semibold">Копировать результат</button>
+            <button id="list-item-button" class="btn-primary flex-1 py-2 rounded font-semibold">Выставить лот</button>
+        </div>
+    </div>
+    
+    <div id="settings-modal" class="hidden fixed inset-0 bg-black/60 flex items-center justify-center z-50"></div>
+    <div id="toast">Сообщение</div>
+    <div id="focus-overlay" class="hidden fixed inset-0 bg-transparent z-10" title="Нажмите Правый Alt, чтобы вернуть управление камере"></div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    // --- Элементы DOM ---
+    const modWindow = document.getElementById('mod-window');
+    const modHeader = document.getElementById('mod-header');
+    const pinButton = document.getElementById('pin-button');
+    const collapseButton = document.getElementById('collapse-button');
+    const closeButton = document.getElementById('close-button');
+    const licenseModal = document.getElementById('license-modal');
+    const activateButton = document.getElementById('activate-button');
+    const quantityToSellInput = document.getElementById('quantity-to-sell');
+    const finalPriceForSaleOutput = document.getElementById('final-price-for-sale-output');
+    const collapsedPriceOutput = document.getElementById('collapsed-price-output');
+    const calculatedPricePerItemOutput = document.getElementById('calculated-price-per-item-output');
+    const copyCollapsedBtn = document.getElementById('copy-result-button-collapsed');
+    const listCollapsedBtn = document.getElementById('list-item-button-collapsed');
+    
+    // --- Состояние приложения ---
+    let state = {
+        isPinned: false, isDragging: false, offsetX: 0, offsetY: 0,
+        windowState: 'expanded',
+        lastVisibleState: 'expanded',
+        currentTab: 'calculation-tab',
+        calculationMode: 'per-item',
+        adjustmentUnit: 'percent',
+        theme: 'theme-dark', opacity: 85, confirmGlobalSell: true,
+        pos: { top: '20px', left: '20px' },
+        calculator: { displayValue: '0', firstOperand: null, waitingForSecondOperand: false, operator: null, }
+    };
+    
+    const settingsModal = document.getElementById('settings-modal'); 
+    if (!settingsModal.innerHTML.trim()) { 
+        settingsModal.innerHTML = `
+        <div id="settings-content" class="p-6 rounded-lg shadow-xl w-full max-w-md space-y-6">
+            <h2 class="text-2xl font-bold">Настройки</h2>
+            <div> <h3 class="font-semibold mb-2">Режим работы</h3> <div class="flex gap-4 bg-slate-800/50 p-2 rounded-md"> <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="calculation-mode" value="per-item" checked> От цены за штуку</label> <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="calculation-mode" value="total"> От общей цены</label> </div> </div>
+            <div> <h3 class="font-semibold mb-2">Внешний вид</h3> <div class="space-y-3"> <div class="flex gap-4 bg-slate-800/50 p-2 rounded-md"> <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="theme" value="theme-dark" checked> Темная</label> <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="theme" value="theme-light"> Светлая</label> <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="theme" value="theme-classic"> Классическая</label> </div> <div> <label for="opacity-slider" class="block mb-1">Прозрачность: <span id="opacity-value">85</span>%</label> <input id="opacity-slider" type="range" min="20" max="100" value="85" class="w-full"> </div> </div> </div>
+            <div> <h3 class="font-semibold mb-2">Горячие клавиши (симуляция)</h3> <div class="grid grid-cols-2 gap-2 text-sm"> <span>Открыть/Закрыть:</span> <input type="text" value="Левый Alt" class="p-1 rounded border text-center" readonly> <span>Фокус на окне:</span> <input type="text" value="Правый Alt" class="p-1 rounded border text-center" readonly> <span>Выставить лот:</span> <input type="text" value="Alt + Enter" class="p-1 rounded border text-center" readonly> </div> </div>
+            <div> <h3 class="font-semibold mb-2">Безопасность</h3> <label class="flex items-center gap-2 bg-slate-800/50 p-2 rounded-md cursor-pointer"> <input id="confirm-global-sell" type="checkbox" checked> Подтверждение для глобальной продажи </label> </div>
+            <button id="close-settings" class="w-full btn-primary py-2 rounded font-semibold mt-4">Сохранить и закрыть</button>
+        </div>`;
+    }
+
+    // --- Перепривязка элементов после возможного создания ---
+    const settingsContent = document.getElementById('settings-content');
+    const closeSettingsButton = document.getElementById('close-settings');
+    const settingsButton = document.getElementById('settings-button');
+    const modeRadios = document.querySelectorAll('input[name="calculation-mode"]');
+    const themeRadios = document.querySelectorAll('input[name="theme"]');
+    const opacitySlider = document.getElementById('opacity-slider');
+    const opacityValue = document.getElementById('opacity-value');
+    const confirmCheckbox = document.getElementById('confirm-global-sell');
+
+    const focusOverlay = document.getElementById('focus-overlay');
+    const calcDisplay = document.getElementById('calc-display');
+    const calcButtons = document.querySelectorAll('.calc-btn');
+    const copyCalcResultBtn = document.getElementById('copy-calc-result');
+    const pricePerItemInput = document.getElementById('price-per-item');
+    const quantityPerItemInput = document.getElementById('quantity-per-item');
+    const totalPriceOutput = document.getElementById('total-price-output');
+    const totalPriceInput = document.getElementById('total-price-input');
+    const quantityTotalInput = document.getElementById('quantity-total');
+    const quantityShortcuts = document.querySelectorAll('.quantity-shortcut');
+    const handShortcut = document.getElementById('hand-shortcut');
+    const adjustmentValueInput = document.getElementById('adjustment-value');
+    const adjustmentUnitToggle = document.getElementById('adjustment-unit-toggle');
+    const adjustPlusBtn = document.getElementById('adjust-plus');
+    const adjustMinusBtn = document.getElementById('adjust-minus');
+    const copyResultButton = document.getElementById('copy-result-button');
+    const listItemButton = document.getElementById('list-item-button');
+    const tabs = document.querySelectorAll('.tab-button');
+    const tabPanes = document.querySelectorAll('.tab-pane');
+    const confirmationModal = document.getElementById('confirmation-modal');
+    
+    // --- Функции ---
+    function showToast(message) { const toast = document.getElementById('toast'); toast.textContent = message; toast.style.bottom = '20px'; setTimeout(() => { toast.style.bottom = '-100px'; }, 3000); }
+    
+    function copyToClipboard(text) {
+        const textArea = document.createElement('textarea');
+        textArea.value = text;
+        textArea.style.position = 'fixed';
+        textArea.style.top = '-9999px';
+        textArea.style.left = '-9999px';
+        document.body.appendChild(textArea);
+        textArea.select();
+        try {
+            document.execCommand('copy');
+            return Promise.resolve();
+        } catch (err) {
+            return Promise.reject(err);
+        } finally {
+            document.body.removeChild(textArea);
+        }
+    }
+
+    const parseNumber = (input) => {
+        if (typeof input !== 'string' || !input) return 0;
+        // Удаляем пробелы, заменяем запятые, русские 'к'/'м' на латинские
+        let value = input.toLowerCase().trim().replace(/\s/g, '').replace(/,/g, '.').replace(/к/g, 'k').replace(/м/g, 'm');
+        const numPartMatch = value.match(/^(\d+(\.\d+)?)/);
+        if (!numPartMatch) return 0;
+        let num = parseFloat(numPartMatch[0]);
+        if (isNaN(num)) return 0;
+        const suffix = value.substring(numPartMatch[0].length);
+        if (suffix === 'm') { num *= 1000000; } 
+        else if (suffix.length > 0 && /^k+$/.test(suffix)) { num *= Math.pow(1000, suffix.length); }
+        return num; // Возвращаем не округленное для точности
+    };
+
+    const formatNumber = (num) => { if (isNaN(num) || num === null) return ''; return new Intl.NumberFormat('ru-RU').format(Math.round(num)); };
+
+    function performCalculation() {
+        let finalResult = '';
+        if (state.calculationMode === 'per-item') {
+            const price = parseNumber(pricePerItemInput.value);
+            const quantity = parseInt(quantityPerItemInput.value) || 0;
+            const total = price * quantity;
+            finalResult = formatNumber(total);
+            totalPriceOutput.textContent = finalResult;
+        } else {
+            const totalLotPrice = parseNumber(totalPriceInput.value);
+            const quantityInLot = parseInt(quantityTotalInput.value) || 0;
+            const quantityToSell = parseInt(quantityToSellInput.value) || 0;
+            const pricePerItem = quantityInLot > 0 ? (totalLotPrice / quantityInLot) : 0;
+            calculatedPricePerItemOutput.textContent = isNaN(pricePerItem) ? '' : formatNumber(parseFloat(pricePerItem.toFixed(2)));
+            const finalSalePrice = pricePerItem * quantityToSell;
+            finalResult = formatNumber(finalSalePrice);
+            finalPriceForSaleOutput.textContent = finalResult;
+        }
+        collapsedPriceOutput.textContent = finalResult;
+    }
+    
+    function setWindowState(newState) {
+        if (state.windowState !== 'closed') { state.lastVisibleState = state.windowState; }
+        state.windowState = newState;
+        modWindow.classList.toggle('hidden', newState === 'closed');
+        modWindow.classList.toggle('is-collapsed', newState === 'collapsed');
+        const icon = collapseButton.classList;
+        icon.remove('fa-minus', 'fa-square');
+        icon.add(newState === 'collapsed' ? 'fa-square' : 'fa-minus');
+        saveState();
+    }
+    
+    function applyTheme(themeName) {
+        const themes = ['theme-dark', 'theme-light', 'theme-classic'];
+        document.getElementById('confirmation-content').classList.remove(...themes);
+        modWindow.classList.remove(...themes);
+        settingsContent.classList.remove(...themes);
+        document.getElementById('confirmation-content').classList.add(themeName);
+        modWindow.classList.add(themeName);
+        settingsContent.classList.add(themeName);
+        state.theme = themeName;
+    }
+
+    function applyOpacity(value) {
+        state.opacity = value;
+        opacityValue.textContent = value;
+        modWindow.style.backgroundColor = ''; // Сброс для классической темы
+        if (state.theme === 'theme-dark') {
+            modWindow.style.backgroundColor = `rgba(30, 41, 59, ${value/100})`;
+        } else if (state.theme === 'theme-light') {
+            modWindow.style.backgroundColor = `rgba(241, 245, 249, ${value/100})`;
+        }
+    }
+
+    function getResult(raw = false) {
+        let resultString = '';
+        // Определяем, какое поле вывода является источником данных в текущем режиме
+        if (state.calculationMode === 'per-item') {
+            resultString = totalPriceOutput.textContent;
+        } else {
+            resultString = finalPriceForSaleOutput.textContent;
+        }
+        
+        if (!resultString) {
+            return raw ? 0 : '';
+        }
+
+        if (raw) {
+            // Если нужен "сырой" номер, парсим отформатированную строку (убираем пробелы)
+            return parseInt(resultString.replace(/\s/g, ''), 10) || 0;
+        }
+        
+        // В противном случае возвращаем уже отформатированную строку как есть
+        return resultString;
+    }
+    
+    function showConfirmation(message) {
+        return new Promise((resolve) => {
+            document.getElementById('confirmation-message').textContent = message;
+            confirmationModal.classList.remove('hidden');
+            document.getElementById('confirm-yes').onclick = () => {
+                confirmationModal.classList.add('hidden');
+                resolve(true);
+            };
+            document.getElementById('confirm-no').onclick = () => {
+                confirmationModal.classList.add('hidden');
+                resolve(false);
+            };
+        });
+    }
+
+    // --- Обработчики событий ---
+    collapseButton.addEventListener('click', () => setWindowState(state.windowState === 'expanded' ? 'collapsed' : 'expanded'));
+    closeButton.addEventListener('click', () => setWindowState('closed'));
+    copyCollapsedBtn.addEventListener('click', () => copyResultButton.click());
+    listCollapsedBtn.addEventListener('click', () => listItemButton.click());
+
+    activateButton.addEventListener('click', () => {
+        if (document.getElementById('license-key').value.trim() !== '') {
+            localStorage.setItem('aucHelperProActivated', 'true');
+            licenseModal.classList.add('hidden');
+            showToast("Продукт успешно активирован!");
+        } else { showToast("Ошибка: Введите ключ активации."); }
+    });
+
+    document.addEventListener('keydown', async (e) => {
+        if (document.activeElement.tagName === 'INPUT') return;
+        if (e.key === 'Alt' && e.location === KeyboardEvent.DOM_KEY_LOCATION_LEFT) { e.preventDefault(); setWindowState(state.windowState === 'closed' ? state.lastVisibleState : 'closed'); }
+        if (e.key === 'Alt' && e.location === KeyboardEvent.DOM_KEY_LOCATION_RIGHT) { if (state.isPinned && state.windowState !== 'closed') { e.preventDefault(); focusOverlay.classList.toggle('hidden'); } }
+        if (e.altKey && e.key === 'Enter') { 
+            e.preventDefault(); 
+            const pricePerItem = parseNumber(pricePerItemInput.value);
+            const quantity = parseInt(quantityPerItemInput.value) || 0;
+            const total = Math.round(pricePerItem * quantity);
+            if (total <= 0) {
+                showToast("Ошибка: Нет данных для глобальной продажи.");
+                return;
+            }
+            
+            let confirmed = !state.confirmGlobalSell;
+            if (state.confirmGlobalSell) {
+                confirmed = await showConfirmation(`Выставить лот на сумму ${formatNumber(total)}?`);
+            }
+            
+            if (confirmed) {
+                 const command = `/ah sell ${total}`; 
+                 copyToClipboard(command)
+                    .then(() => { showToast(`Глобальная продажа: ${command}`); })
+                    .catch(() => { showToast("Ошибка копирования в буфер обмена."); });
+            }
+        }
+    });
+
+    copyResultButton.addEventListener('click', () => {
+        const resultValue = getResult(true);
+        copyToClipboard(String(resultValue))
+            .then(() => showToast("Результат скопирован!"))
+            .catch(() => showToast("Ошибка копирования в буфер обмена."));
+    });
+
+    listItemButton.addEventListener('click', () => {
+        const priceForCommand = getResult(true);
+        if (!priceForCommand || priceForCommand <= 0) { showToast("Ошибка: Цена для выставления не рассчитана."); return; }
+        const command = `/ah sell ${priceForCommand}`;
+        copyToClipboard(command)
+            .then(() => showToast(`Команда скопирована: ${command}`))
+            .catch(() => showToast("Ошибка копирования в буфер обмена."));
+    });
+
+    // --- Инициализация ---
+    function switchTab(tabId) { state.currentTab = tabId; tabPanes.forEach(p => p.classList.toggle('hidden', p.id !== tabId)); tabs.forEach(t => t.classList.toggle('active', t.dataset.tab === tabId)); }
+    function switchCalculationMode(mode) { state.calculationMode = mode; document.getElementById('mode-per-item').classList.toggle('hidden', mode !== 'per-item'); document.getElementById('mode-total').classList.toggle('hidden', mode !== 'total'); performCalculation(); }
+    
+    modHeader.addEventListener('mousedown', (e) => { if (state.isPinned || e.target.closest('.header-icon')) return; state.isDragging = true; state.offsetX = e.clientX - modWindow.offsetLeft; state.offsetY = e.clientY - modWindow.offsetTop; modWindow.style.cursor = 'grabbing'; });
+    document.addEventListener('mousemove', (e) => { if (!state.isDragging) return; let newX = e.clientX - state.offsetX; let newY = e.clientY - state.offsetY; const maxX = window.innerWidth - modWindow.offsetWidth; const maxY = window.innerHeight - modWindow.offsetHeight; newX = Math.max(0, Math.min(newX, maxX)); newY = Math.max(0, Math.min(newY, maxY)); modWindow.style.left = `${newX}px`; modWindow.style.top = `${newY}px`; });
+    document.addEventListener('mouseup', () => { if(state.isDragging) { state.isDragging = false; modWindow.style.cursor = 'default'; state.pos = { top: modWindow.style.top, left: modWindow.style.left }; saveState(); } });
+    
+    function saveState() { localStorage.setItem('aucHelperProState', JSON.stringify(state)); }
+    function loadState() {
+        const savedState = localStorage.getItem('aucHelperProState');
+        if (savedState) { Object.assign(state, JSON.parse(savedState)); }
+        modWindow.style.top = state.pos.top; modWindow.style.left = state.pos.left;
+        pinButton.classList.toggle('pinned', state.isPinned);
+        switchTab(state.currentTab);
+        modeRadios.forEach(r => r.checked = r.value === state.calculationMode);
+        switchCalculationMode(state.calculationMode);
+        themeRadios.forEach(r => r.checked = r.value === state.theme);
+        applyTheme(state.theme);
+        opacitySlider.value = state.opacity;
+        applyOpacity(state.opacity);
+        confirmCheckbox.checked = state.confirmGlobalSell;
+        adjustmentUnitToggle.textContent = state.adjustmentUnit === 'currency' ? '$' : '%';
+        setWindowState(state.windowState);
+    }
+    
+    [pricePerItemInput, quantityPerItemInput, totalPriceInput, quantityTotalInput, quantityToSellInput].forEach(input => input.addEventListener('input', performCalculation));
+    quantityShortcuts.forEach(btn => { btn.addEventListener('click', () => { quantityPerItemInput.value = btn.textContent; performCalculation(); }); });
+    handShortcut.addEventListener('click', () => { quantityPerItemInput.value = 27; performCalculation(); showToast("Количество взято из руки: 27"); });
+    tabs.forEach(tab => tab.addEventListener('click', () => { switchTab(tab.dataset.tab); saveState(); }));
+    pinButton.addEventListener('click', () => { state.isPinned = !state.isPinned; pinButton.classList.toggle('pinned', state.isPinned); showToast(state.isPinned ? "Окно закреплено" : "Окно откреплено"); saveState(); });
+    settingsButton.addEventListener('click', () => settingsModal.classList.remove('hidden'));
+    closeSettingsButton.addEventListener('click', () => { settingsModal.classList.add('hidden'); saveState(); });
+    settingsModal.addEventListener('click', (e) => { if (e.target === settingsModal) { settingsModal.classList.add('hidden'); saveState(); } });
+    modeRadios.forEach(radio => radio.addEventListener('change', (e) => { switchCalculationMode(e.target.value); saveState(); }));
+    themeRadios.forEach(radio => radio.addEventListener('change', (e) => { applyTheme(e.target.value); applyOpacity(state.opacity); saveState(); }));
+    opacitySlider.addEventListener('input', (e) => { applyOpacity(e.target.value); saveState(); });
+    confirmCheckbox.addEventListener('change', (e) => { state.confirmGlobalSell = e.target.checked; saveState(); });
+
+    // --- Калькулятор ---
+    function handleCalculatorInput(key, type) { const { displayValue, firstOperand, waitingForSecondOperand, operator } = state.calculator; if (type === 'num') { if (key === '.' && displayValue.includes('.')) return; if (waitingForSecondOperand) { state.calculator.displayValue = key; state.calculator.waitingForSecondOperand = false; } else { state.calculator.displayValue = displayValue === '0' ? key : displayValue + key; } } if (type === 'op') { if (key === 'clear') { state.calculator = { displayValue: '0', firstOperand: null, waitingForSecondOperand: false, operator: null }; } else if (key === 'equals') { if (operator && !waitingForSecondOperand) { const result = calculate(firstOperand, parseFloat(displayValue), operator); state.calculator.displayValue = `${parseFloat(result.toFixed(7))}`; state.calculator.firstOperand = null; state.calculator.operator = null; state.calculator.waitingForSecondOperand = false; } } else { if (operator && !waitingForSecondOperand) { const result = calculate(firstOperand, parseFloat(displayValue), operator); state.calculator.displayValue = `${parseFloat(result.toFixed(7))}`; state.calculator.firstOperand = result; } else { state.calculator.firstOperand = parseFloat(displayValue); } state.calculator.waitingForSecondOperand = true; state.calculator.operator = key; } } calcDisplay.textContent = state.calculator.displayValue; }
+    function calculate(a, b, op) { if (op === 'add') return a + b; if (op === 'subtract') return a - b; if (op === 'multiply') return a * b; if (op === 'divide') return b === 0 ? 0 : a / b; return b; }
+    calcButtons.forEach(button => button.addEventListener('click', (e) => { const { num, op } = e.target.dataset; handleCalculatorInput(num || op, num ? 'num' : 'op'); }));
+    copyCalcResultBtn.addEventListener('click', () => {
+        const result = state.calculator.displayValue;
+        if (!result || result === '0') return;
+
+        switchTab('calculation-tab');
+
+        if (state.calculationMode === 'per-item') {
+            const quantity = parseInt(quantityPerItemInput.value) || 0;
+            if (quantity > 0) {
+                const newPricePerItem = parseFloat(result) / quantity;
+                pricePerItemInput.value = parseFloat(newPricePerItem.toFixed(4)).toString();
+                showToast(`Итоговая цена ${formatNumber(parseFloat(result))} установлена`);
+            } else {
+                // Новая логика: если количество не указано, ставим 1
+                quantityPerItemInput.value = '1';
+                pricePerItemInput.value = result;
+                showToast(`Цена ${formatNumber(parseFloat(result))} установлена, кол-во: 1`);
+            }
+        } else { // 'total' mode
+            totalPriceInput.value = result;
+            showToast(`Общая цена ${formatNumber(parseFloat(result))} установлена`);
+        }
+
+        performCalculation();
+    });
+    
+    // --- Корректировка ---
+    function applyAdjustment(multiplier) {
+        if (state.calculationMode === 'per-item') {
+            // НОВАЯ ЛОГИКА для Режима 1:
+            // Корректируем итоговую цену и пересчитываем цену за штуку.
+            const currentTotal = getResult(true);
+            const quantity = parseInt(quantityPerItemInput.value) || 0;
+
+            if (quantity === 0) {
+                showToast("Ошибка: Количество должно быть > 0 для корректировки.");
+                return;
+            }
+
+            let adjustmentAmount = 0;
+            if (state.adjustmentUnit === 'percent') {
+                const percentage = parseNumber(adjustmentValueInput.value);
+                adjustmentAmount = isNaN(percentage) ? 0 : currentTotal * (percentage / 100);
+            } else {
+                adjustmentAmount = parseNumber(adjustmentValueInput.value);
+            }
+
+            if (isNaN(adjustmentAmount)) return;
+
+            const newTotal = currentTotal + (adjustmentAmount * multiplier);
+            const newPricePerItem = newTotal / quantity;
+
+            // Обновляем поле "Цена за штуку" точным значением
+            pricePerItemInput.value = parseFloat(newPricePerItem.toFixed(4)).toString();
+
+        } else {
+            // СТАРАЯ (исправленная) ЛОГИКА для Режима 2:
+            // Прямо корректируем поле "Общая цена лота". Это наиболее предсказуемо.
+            const targetInput = totalPriceInput;
+            let currentValue = parseNumber(targetInput.value);
+
+            let adjustmentAmount = 0;
+            if (state.adjustmentUnit === 'percent') {
+                const value = parseNumber(adjustmentValueInput.value);
+                adjustmentAmount = isNaN(value) ? 0 : currentValue * (value / 100);
+            } else {
+                adjustmentAmount = parseNumber(adjustmentValueInput.value);
+            }
+
+            if (isNaN(adjustmentAmount)) return;
+
+            const newValue = currentValue + (adjustmentAmount * multiplier);
+            // Обновляем поле ввода значением без форматирования, чтобы избежать ошибок парсинга
+            targetInput.value = parseFloat(newValue.toFixed(4)).toString();
+        }
+
+        performCalculation(); // Пересчитываем и форматируем вывод во всех полях
+    }
+    adjustPlusBtn.addEventListener('click', () => applyAdjustment(1));
+    adjustMinusBtn.addEventListener('click', () => applyAdjustment(-1));
+    adjustmentUnitToggle.addEventListener('click', () => {
+        state.adjustmentUnit = state.adjustmentUnit === 'percent' ? 'currency' : 'percent';
+        adjustmentUnitToggle.textContent = state.adjustmentUnit === 'currency' ? '$' : '%';
+        adjustmentValueInput.value = '';
+        saveState();
+    });
+
+    // --- Первый запуск ---
+    function checkLicense() { if (!localStorage.getItem('aucHelperProActivated')) { licenseModal.classList.remove('hidden'); } }
+    loadState();
+    performCalculation();
+    checkLicense();
+});
+</script>
+
+</body>
+</html>
+
+
+
