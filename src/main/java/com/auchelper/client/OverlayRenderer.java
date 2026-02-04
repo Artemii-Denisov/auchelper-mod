@@ -12,22 +12,35 @@ public class OverlayRenderer {
         ModState state = ModState.getInstance();
         MinecraftClient client = MinecraftClient.getInstance();
         TextRenderer textRenderer = client.textRenderer;
-        
-        // Simple Render for Passive Mode (Pinned)
+        Theme theme = Theme.DARK; // Hardcoded Dark Theme
+
         // Background
-        DrawableHelper.fill(matrices, state.x, state.y, state.x + state.width, state.y + state.height, 0x991E293B); // Higher transparency
+        int width = state.width;
+        int height = state.isCollapsed ? 24 : state.height;
+        
+        // Window Body
+        // Use default opacity of ~85% (0xD9 alpha)
+        DrawableHelper.fill(matrices, state.x, state.y, state.x + width, state.y + height, theme.windowBackground);
         
         // Header
-        DrawableHelper.fill(matrices, state.x, state.y, state.x + state.width, state.y + 25, 0xAA0F172A);
-        textRenderer.draw(matrices, new LiteralText("AucHelper Pro (Pinned)"), state.x + 10, state.y + 8, 0xFFFFFF);
+        DrawableHelper.fill(matrices, state.x, state.y, state.x + width, state.y + 24, theme.headerBackground);
+        textRenderer.draw(matrices, new LiteralText("AucHelper Pro"), state.x + 8, state.y + 8, theme.textColor);
         
-        // Content Preview
-        textRenderer.draw(matrices, new LiteralText("Price: " + state.pricePerItemInput), state.x + 10, state.y + 45, 0xCCCCCC);
-        textRenderer.draw(matrices, new LiteralText("Qty: " + state.quantityPerItemInput), state.x + 10, state.y + 75, 0xCCCCCC);
-        
-        long result = state.getResultPrice();
-        String resultText = "Total: " + String.format("%,d", result);
-        // Using drawWithShadow or simple draw. 1.16.5 signature is (matrices, text, x, y, color)
-        textRenderer.drawWithShadow(matrices, new LiteralText(resultText), state.x + 10, state.y + 110, 0x4ADE80);
+        // Header Buttons (Mockup for passive view)
+        int iconSize = 16;
+        int rightX = state.x + width - 4;
+        textRenderer.draw(matrices, new LiteralText("x"), rightX - iconSize + 4, state.y + 8, theme.textColor);
+        textRenderer.draw(matrices, new LiteralText("S"), rightX - iconSize * 2 - 2 + 4, state.y + 8, theme.textColor);
+        textRenderer.draw(matrices, new LiteralText(state.isPinned ? "P" : "p"), rightX - iconSize * 3 - 4 + 4, state.y + 8, theme.textColor);
+        textRenderer.draw(matrices, new LiteralText("_"), rightX - iconSize * 4 - 6 + 4, state.y + 8, theme.textColor);
+
+        if (state.isCollapsed) {
+             String res = "Итог: " + String.format("%,d", state.getSellPrice());
+             textRenderer.draw(matrices, new LiteralText(res), state.x + 80, state.y + 8, theme.accentColor);
+        } else {
+             String res = "Итог: " + String.format("%,d", state.getSellPrice());
+             textRenderer.drawWithShadow(matrices, new LiteralText(res), state.x + 10, state.y + 135, theme.accentColor);
+             textRenderer.draw(matrices, new LiteralText("[Нажми Alt]"), state.x + 10, state.y + height - 20, theme.textSecondaryColor);
+        }
     }
 }
