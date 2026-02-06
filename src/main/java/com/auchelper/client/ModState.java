@@ -1,144 +1,131 @@
 package com.auchelper.client;
 
+import com.auchelper.config.ItemPreset;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.item.ItemStack;
 
 import java.io.File;
 import java.io.FileReader;
 import java.io.FileWriter;
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 
 public class ModState {
     private static ModState instance;
-    private static final File CONFIG_FILE = FabricLoader.getInstance().getConfigDir().resolve("auchelper_config.json").toFile();
+    private static final File CONFIG_FILE = FabricLoader.getInstance().getConfigDir().resolve("auchelper_v7.json").toFile();
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
-    // --- Persisted Fields ---
+    public int x = 20, y = 20;
+    public boolean isWindowVisible = true;
     public boolean isPinned = true;
-    public boolean isCollapsed = false;
-    public boolean isWindowVisible = true; 
+    public boolean sniperEnabled = true;
+    public boolean hudEditing = false;
+    public boolean pvpMode = false;
+    public String sellKeyName = "Y";
+    public int sellKeyCode = 89; // GLFW_KEY_Y
     
-    public int x = 20;
-    public int y = 20;
-    public int width = 200; // Вернул
-    public int height = 260; // Вернул
+    public String toggleKeyName = "L_ALT";
+    public int toggleKeyCode = 342; // GLFW_KEY_LEFT_ALT
+
+    public List<ItemPreset> itemDatabase = new ArrayList<>();
     
     public CalculationMode mode = CalculationMode.PER_ITEM;
     public String pricePerItemInput = "";
-    public String quantityPerItemInput = "64";
+    public String quantityPerItemInput = "1";
     public String totalPriceInput = "";
     public String quantityTotalInput = "1";
-    public String adjustmentInput = "";
+    public String adjustmentInput = "5";
     public boolean adjustmentIsPercent = true;
+    public String searchQuery = "";
 
-    // --- Runtime Only ---
-    public transient boolean isSettingsOpen = false;
+    public transient int activeTab = 0; // 0: Calc, 1: Base, 2: Settings
     public transient String calcDisplay = "0";
     public transient double calcOperand = 0;
     public transient String calcOperator = null;
     public transient boolean calcResetOnNext = false;
-    public transient net.minecraft.client.MinecraftClient client = net.minecraft.client.MinecraftClient.getInstance();
+    public transient int width = 250; 
+    public transient int height = 200;
 
-    public enum CalculationMode {
-        PER_ITEM,
-        TOTAL_PRICE
-    }
+    public enum CalculationMode { PER_ITEM, TOTAL_PRICE }
 
     public static ModState getInstance() {
-        if (instance == null) {
-            instance = new ModState();
-            instance.load();
-        }
+        if (instance == null) { instance = new ModState(); instance.load(); }
         return instance;
     }
-    
-    public void save() {
-        try (FileWriter writer = new FileWriter(CONFIG_FILE)) {
-            GSON.toJson(this, writer);
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-    }
-    
+
+    public void save() { try (FileWriter w = new FileWriter(CONFIG_FILE)) { GSON.toJson(this, w); } catch (Exception e) {} }
     public void load() {
         if (CONFIG_FILE.exists()) {
-            try (FileReader reader = new FileReader(CONFIG_FILE)) {
-                ModState loaded = GSON.fromJson(reader, ModState.class);
-                if (loaded != null) {
-                    this.isPinned = loaded.isPinned;
-                    this.isCollapsed = loaded.isCollapsed;
-                    this.isWindowVisible = loaded.isWindowVisible;
-                    this.x = loaded.x;
-                    this.y = loaded.y;
-                    this.width = loaded.width; // Restore size
-                    this.height = loaded.height;
-                    this.mode = loaded.mode;
-                    this.pricePerItemInput = loaded.pricePerItemInput;
-                    this.quantityPerItemInput = loaded.quantityPerItemInput;
-                    this.totalPriceInput = loaded.totalPriceInput;
-                    this.quantityTotalInput = loaded.quantityTotalInput;
-                    this.adjustmentInput = loaded.adjustmentInput;
-                    this.adjustmentIsPercent = loaded.adjustmentIsPercent;
+            try (FileReader r = new FileReader(CONFIG_FILE)) {
+                ModState l = GSON.fromJson(r, ModState.class);
+                if (l != null) {
+                    this.x = l.x; this.y = l.y;
+                    this.isWindowVisible = l.isWindowVisible;
+                    this.isPinned = l.isPinned;
+                    this.sniperEnabled = l.sniperEnabled;
+                    this.hudEditing = l.hudEditing;
+                    this.pvpMode = l.pvpMode;
+                    this.sellKeyName = l.sellKeyName != null ? l.sellKeyName : "Y";
+                    this.sellKeyCode = l.sellKeyCode != 0 ? l.sellKeyCode : 89;
+                    this.toggleKeyName = l.toggleKeyName != null ? l.toggleKeyName : "L_ALT";
+                    this.toggleKeyCode = l.toggleKeyCode != 0 ? l.toggleKeyCode : 342;
+                    if (l.itemDatabase != null) this.itemDatabase = l.itemDatabase;
+                    this.mode = l.mode; this.pricePerItemInput = l.pricePerItemInput;
                 }
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
+            } catch (Exception e) {}
         }
     }
-    
+
     public long getSellPrice() {
         try {
-            if (mode == CalculationMode.PER_ITEM) {
-                return Math.round(parseNumber(pricePerItemInput) * parseInt(quantityPerItemInput));
-            } else {
-                return Math.round(parseNumber(totalPriceInput));
-            }
+            if (mode == CalculationMode.PER_ITEM) return Math.round(parseNumber(pricePerItemInput) * parseInt(quantityPerItemInput));
+            return Math.round(parseNumber(totalPriceInput));
         } catch (Exception e) { return 0; }
     }
     
+    public double getPricePerItem() {
+        if (mode == CalculationMode.PER_ITEM) return parseNumber(pricePerItemInput);
+        double t = parseNumber(totalPriceInput); int q = parseInt(quantityTotalInput);
+        return q == 0 ? 0 : t / q;
+    }
+
     public void applyAdjustment(int sign) {
-        try {
-            double currentTotal = getSellPrice();
-            double val = parseNumber(adjustmentInput);
-            double delta;
-            if (adjustmentIsPercent) delta = currentTotal * (val / 100.0);
-            else delta = val;
-            
-            double newTotal = currentTotal + (delta * sign);
-            if (newTotal < 0) newTotal = 0;
-
-            if (mode == CalculationMode.TOTAL_PRICE) {
-                totalPriceInput = formatInput(newTotal);
-            } else {
-                int qty = parseInt(quantityPerItemInput);
-                if (qty > 0) pricePerItemInput = formatInput(newTotal / qty);
-            }
-        } catch (Exception e) {}
+        long cur = getSellPrice();
+        double val = parseNumber(adjustmentInput);
+        double delta = adjustmentIsPercent ? cur * (val / 100.0) : val;
+        double next = Math.max(0, cur + (delta * sign));
+        if (mode == CalculationMode.TOTAL_PRICE) totalPriceInput = formatInput(next);
+        else { int q = parseInt(quantityPerItemInput); if (q > 0) pricePerItemInput = formatInput(next / q); }
     }
 
-    private String formatInput(double val) {
-        if (val % 1 == 0) return String.format("%.0f", val);
-        return String.format("%.2f", val).replace(",", ".");
+    public String formatInput(double val) { return val % 1 == 0 ? String.format("%.0f", val) : String.format("%.2f", val).replace(",", "."); }
+    
+    // SAFE FORMATTER (No NBSP)
+    public String formatCurrency(long number) {
+        DecimalFormatSymbols symbols = new DecimalFormatSymbols(Locale.US);
+        symbols.setGroupingSeparator(' '); // ASCII 32
+        DecimalFormat formatter = new DecimalFormat("#,###", symbols);
+        return formatter.format(number);
     }
 
-    public double parseNumber(String input) {
-        if (input == null || input.trim().isEmpty()) return 0;
-        String val = input.toLowerCase().trim().replace(" ", "").replace(",", ".");
-        val = val.replace("к", "k").replace("м", "m");
+    public double parseNumber(String s) {
+        if (s == null || s.isEmpty()) return 0;
+        String v = s.toLowerCase().trim().replace(" ", "").replace(",", ".");
+        v = v.replace("к", "k").replace("м", "m");
         double mul = 1;
-        if (val.endsWith("kk")) { mul = 1000000; val = val.substring(0, val.length()-2); }
-        else if (val.endsWith("k")) { mul = 1000; val = val.substring(0, val.length()-1); }
-        else if (val.endsWith("m")) { mul = 1000000; val = val.substring(0, val.length()-1); }
-        try { return Double.parseDouble(val) * mul; } catch (Exception e) { return 0; }
+        if (v.endsWith("kk")) { mul = 1000000; v = v.substring(0, v.length()-2); }
+        else if (v.endsWith("k")) { mul = 1000; v = v.substring(0, v.length()-1); }
+        else if (v.endsWith("m")) { mul = 1000000; v = v.substring(0, v.length()-1); }
+        try { return Double.parseDouble(v) * mul; } catch (Exception e) { return 0; }
     }
-    
-    public int parseInt(String input) {
-        try { return Integer.parseInt(input.trim()); } catch (Exception e) { return 0; }
-    }
-    
-    public void copyToClipboard(String text) {
-        if (client.keyboard != null) {
-            client.keyboard.setClipboard(text);
-        }
-    }
+
+    public int parseInt(String s) { try { return Integer.parseInt(s.trim()); } catch (Exception e) { return 1; } }
+    public void copyToClipboard(String t) { MinecraftClient.getInstance().keyboard.setClipboard(t); }
+    public ItemPreset getMatchingPreset(ItemStack stack) { return itemDatabase.stream().filter(p -> p.matches(stack)).findFirst().orElse(null); }
 }

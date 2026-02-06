@@ -2,93 +2,68 @@ package com.auchelper.client;
 
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.option.KeyBinding; // Newer yarn mappings
 import net.minecraft.client.util.InputUtil;
-import net.minecraft.text.LiteralText;
-import org.lwjgl.glfw.GLFW;
 
 public class AucHelperClient implements ClientModInitializer {
 
-    public static KeyBinding focusKey;
-    public static KeyBinding toggleKey; // Для открытия/закрытия
-    public static KeyBinding sellKey;   // Enter (для Alt+Enter)
+    private long lastSell = 0;
+    private long lastToggle = 0;
 
     @Override
     public void onInitializeClient() {
-        // Load State
-        ModState.getInstance();
-        
-        // Register Keybindings
-        // Toggle Key (Default: Left Alt) - Show/Hide Overlay
-        toggleKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                "key.auchelper.toggle",
-                InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_LEFT_ALT,
-                "category.auchelper"
-        ));
-
-        // Focus Key (Default: Right Alt) - Enable Cursor
-        focusKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                "key.auchelper.focus",
-                InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_RIGHT_ALT,
-                "category.auchelper"
-        ));
-
-        // Sell Key (Default: Enter) - Used with Alt
-        sellKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                "key.auchelper.sell",
-                InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_ENTER, 
-                "category.auchelper"
-        ));
-
-        // Register Tick Event
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            ModState state = ModState.getInstance();
+            ModState s = ModState.getInstance();
+            if (client.player == null) return;
             
-            // Toggle Logic
-            if (toggleKey.wasPressed()) {
-                state.isWindowVisible = !state.isWindowVisible;
-                state.save();
-            }
+            long window = client.getWindow().getHandle();
             
-            if (!state.isWindowVisible) return;
-
-            // Focus Logic
-            if (focusKey.wasPressed()) {
-                if (client.currentScreen == null) {
-                    client.openScreen(new OverlayScreen());
-                } else if (client.currentScreen instanceof OverlayScreen) {
-                    client.openScreen(null);
+            // Dynamic Sell Key
+            if (InputUtil.isKeyPressed(window, s.sellKeyCode)) {
+                if (client.currentScreen == null && !s.pvpMode && s.sniperEnabled) {
+                    if (System.currentTimeMillis() - lastSell > 500) {
+                        com.auchelper.core.SniperManager.trySellHeldItem();
+                        lastSell = System.currentTimeMillis();
+                    }
                 }
             }
             
-            // Sell Logic (Alt + Key)
-            if (sellKey.wasPressed()) {
-                long window = MinecraftClient.getInstance().getWindow().getHandle();
-                boolean isAltDown = InputUtil.isKeyPressed(window, GLFW.GLFW_KEY_LEFT_ALT) || InputUtil.isKeyPressed(window, GLFW.GLFW_KEY_RIGHT_ALT);
-                
-                if (isAltDown) {
-                    long price = state.getSellPrice();
-                    if (client.player != null && price > 0) {
-                        client.player.sendChatMessage("/ah sell " + price);
-                        client.inGameHud.getChatHud().addMessage(new LiteralText("§a[AucHelper] §fЛот выставлен за: §e" + price));
+            // Dynamic Toggle Key
+            if (InputUtil.isKeyPressed(window, s.toggleKeyCode)) {
+                if (System.currentTimeMillis() - lastToggle > 300) {
+                    lastToggle = System.currentTimeMillis();
+                    
+                    if (s.hudEditing) {
+                        // If HUD editing is ON, pressing menu key turns it OFF (and opens menu potentially, but TZ says "Toggles off")
+                        // TZ: "Для выхода из режима игрок снова нажимает Alt (открывает меню) -> Тумблер автоматически сбрасывается в ВЫКЛ."
+                        s.hudEditing = false;
+                        s.save();
+                        client.openScreen(new MainTradingScreen());
+                    } else {
+                        // Normal toggle behavior
+                        if (client.currentScreen == null) client.openScreen(new MainTradingScreen());
+                        else if (client.currentScreen instanceof MainTradingScreen) client.openScreen(null);
                     }
                 }
             }
         });
 
-        // Register HUD Renderer
         HudRenderCallback.EVENT.register((matrices, tickDelta) -> {
             ModState state = ModState.getInstance();
             MinecraftClient client = MinecraftClient.getInstance();
-            if (state.isWindowVisible && state.isPinned && !client.options.hudHidden && !(client.currentScreen instanceof OverlayScreen)) {
-                OverlayRenderer.render(matrices, state.x, state.y, 1.0f);
+            // Render HUD if allowed.
+            // Main window is handled by MainTradingScreen, so we only care about HUD here.
+            // HUD is visible if:
+            // 1. Not in PvP mode
+            // 2. HUD editing is ON OR Sniper is enabled
+            if (!client.options.hudHidden) {
+                // If main screen is open, we usually still render HUD behind it?
+                // TZ doesn't specify strictly, but standard behavior is yes.
+                // However, OverlayRenderer handles logic for "visible only if enabled".
+                OverlayRenderer.renderHud(matrices, 1.0f);
             }
+            // No toasts anymore.
         });
     }
 }

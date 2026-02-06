@@ -1,0 +1,66 @@
+package com.auchelper.config;
+
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.StringNbtReader;
+import net.minecraft.util.Identifier;
+import net.minecraft.util.registry.Registry;
+
+import java.util.Objects;
+
+public class ItemPreset {
+    public String itemId;
+    public String displayName;
+    public double pricePerItem;
+    // Мы не храним NBT целиком в JSON (слишком сложно для десериализации), 
+    // но можем хранить хэш или ключевые теги. Для простоты пока храним ID.
+    // В идеале: сериализовать NBT в строку.
+    public String nbtString; 
+    public int x = 10;
+    public int y = 100;
+    public boolean isVisible = true;
+    public boolean isTotalPrice = false;
+
+    public ItemPreset(ItemStack stack, double price, boolean isTotalPrice) {
+        this.itemId = Registry.ITEM.getId(stack.getItem()).toString();
+        this.displayName = stack.getName().getString();
+        this.pricePerItem = price;
+        this.nbtString = stack.hasTag() ? stack.getTag().toString() : null;
+        this.isTotalPrice = isTotalPrice;
+    }
+
+    public ItemPreset(ItemStack stack, double price) {
+        this(stack, price, false);
+    }
+
+    // Для Gson
+    public ItemPreset() {}
+
+    public boolean matches(ItemStack stack) {
+        if (stack.isEmpty()) return false;
+        String stackId = Registry.ITEM.getId(stack.getItem()).toString();
+        if (!stackId.equals(this.itemId)) return false;
+
+        // NBT Check (Ignore Durability/Damage)
+        NbtCompound stackTag = stack.hasTag() ? stack.getTag().copy() : null;
+        if (stackTag != null) stackTag.remove("Damage");
+
+        NbtCompound presetTag = null;
+        try {
+            if (this.nbtString != null) {
+                presetTag = StringNbtReader.parse(this.nbtString);
+                presetTag.remove("Damage");
+            }
+        } catch (Exception e) {
+            // Fallback
+            return Objects.equals(this.nbtString, stack.hasTag() ? stack.getTag().toString() : null);
+        }
+
+        boolean stackEmpty = stackTag == null || stackTag.isEmpty();
+        boolean presetEmpty = presetTag == null || presetTag.isEmpty();
+
+        if (stackEmpty && presetEmpty) return true;
+        return Objects.equals(presetTag, stackTag);
+    }
+}
