@@ -34,6 +34,7 @@ public class MainTradingScreen extends Screen {
     
     // State
     private boolean listeningForSellKey = false;
+    private boolean listeningForSearchKey = false;
     private boolean listeningForToggleKey = false;
     private boolean isEditMode = false; 
     
@@ -223,6 +224,10 @@ public class MainTradingScreen extends Screen {
             addButtonWidget(new CustomButton(x+S_PAD, contentY, WINDOW_WIDTH-2*S_PAD, 20, "Клавиша продажи: " + keyText, b -> { listeningForSellKey = true; init(); }, CustomButton.Type.SECONDARY));
             contentY += 20 + GAP;
             
+            String searchKeyText = listeningForSearchKey ? "[ ... ]" : "[ " + state.searchKeyName + " ]";
+            addButtonWidget(new CustomButton(x+S_PAD, contentY, WINDOW_WIDTH-2*S_PAD, 20, "Клавиша поиска (/ah): " + searchKeyText, b -> { listeningForSearchKey = true; init(); }, CustomButton.Type.SECONDARY));
+            contentY += 20 + GAP;
+            
             String toggleText = listeningForToggleKey ? "[ ... ]" : "[ " + state.toggleKeyName + " ]";
             addButtonWidget(new CustomButton(x+S_PAD, contentY, WINDOW_WIDTH-2*S_PAD, 20, "Клавиша меню: " + toggleText, b -> { listeningForToggleKey = true; init(); }, CustomButton.Type.SECONDARY));
         }
@@ -241,6 +246,7 @@ public class MainTradingScreen extends Screen {
             drawCenteredText(matrices, textRenderer, "Режим редактирования HUD. Нажмите ESC или ALT для сохранения.", this.width/2, 10, 0xFFFBBF24);
             ModState s = ModState.getInstance();
             for (ItemPreset p : s.itemDatabase) {
+                if (!p.isVisible) continue;
                 fill(matrices, p.x, p.y, p.x+40, p.y+22, 0x80000000);
                 renderDashedBorder(matrices, p.x, p.y, 40, 22, 0xFFFBBF24);
                 ItemStack stack = new ItemStack(Registry.ITEM.get(new Identifier(p.itemId)));
@@ -383,6 +389,7 @@ public class MainTradingScreen extends Screen {
         if (isEditMode) {
             ModState s = ModState.getInstance();
             for (ItemPreset p : s.itemDatabase) {
+                if (!p.isVisible) continue;
                 if (x >= p.x && x <= p.x + 40 && y >= p.y && y <= p.y + 22) {
                     draggedPreset = p; dragX = (int)x - p.x; dragY = (int)y - p.y; isDraggingWidget = true;
                     return true;
@@ -453,6 +460,15 @@ public class MainTradingScreen extends Screen {
                 st.save();
             }
             listeningForSellKey = false; init(); return true;
+        }
+        if (listeningForSearchKey) {
+            if (k != GLFW.GLFW_KEY_ESCAPE) {
+                ModState st = ModState.getInstance();
+                st.searchKeyCode = k;
+                st.searchKeyName = getKeyName(k, s);
+                st.save();
+            }
+            listeningForSearchKey = false; init(); return true;
         }
         if (listeningForToggleKey) {
             if (k != GLFW.GLFW_KEY_ESCAPE) {

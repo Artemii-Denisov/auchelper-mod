@@ -5,14 +5,36 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.util.InputUtil;
+import net.minecraft.item.ItemStack;
+import net.fabricmc.fabric.api.client.command.v1.ClientCommandManager;
+import static net.fabricmc.fabric.api.client.command.v1.ClientCommandManager.literal;
+import static net.fabricmc.fabric.api.client.command.v1.ClientCommandManager.argument;
+import com.mojang.brigadier.arguments.StringArgumentType;
 
 public class AucHelperClient implements ClientModInitializer {
 
     private long lastSell = 0;
-    private long lastToggle = 0;
+    private long lastSearch = 0;
+    
+    // Toggle Key State
+    private boolean wasToggleDown = false;
+    private boolean validTogglePress = false;
 
     @Override
     public void onInitializeClient() {
+        ClientCommandManager.DISPATCHER.register(literal("add")
+            .then(argument("price", StringArgumentType.string())
+            .then(argument("mode", StringArgumentType.string())
+            .executes(context -> {
+                String priceStr = StringArgumentType.getString(context, "price");
+                String modeStr = StringArgumentType.getString(context, "mode");
+                double price = ModState.getInstance().parseNumber(priceStr);
+                boolean isTotal = modeStr.toLowerCase().startsWith("t") || modeStr.toLowerCase().startsWith("v") || modeStr.equals("\u0432\u0441\u0435"); // t, total, vse, etc
+                com.auchelper.core.SniperManager.saveHeldItem(price, isTotal);
+                return 1;
+            })))
+        );
+
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             ModState s = ModState.getInstance();
             if (client.player == null) return;
@@ -29,21 +51,50 @@ public class AucHelperClient implements ClientModInitializer {
                 }
             }
             
-            // Dynamic Toggle Key
-            if (InputUtil.isKeyPressed(window, s.toggleKeyCode)) {
-                if (System.currentTimeMillis() - lastToggle > 300) {
-                    lastToggle = System.currentTimeMillis();
+            // Dynamic Search Key
+            if (InputUtil.isKeyPressed(window, s.searchKeyCode)) {
+                if (client.currentScreen == null && System.currentTimeMillis() - lastSearch > 500) {
+                    lastSearch = System.currentTimeMillis();
+                    if (client.player != null) {
+                        ItemStack held = client.player.getMainHandStack();
+                        if (!held.isEmpty()) {
+                            client.player.sendChatMessage("/ah search " + held.getName().getString());
+                        } else {
+                            client.player.sendChatMessage("/ah search");
+                        }
+                    }
+                }
+            }
+            
+            // Dynamic Toggle Key (Smart Release Logic)
+            boolean isToggleDown = InputUtil.isKeyPressed(window, s.toggleKeyCode);
+            
+            if (isToggleDown) {
+                if (!wasToggleDown) {
+                    // Just pressed
+                    validTogglePress = true;
+                    wasToggleDown = true;
+                }
+                
+                // If Shift or Ctrl is pressed while Alt is held -> Invalidate
+                if (net.minecraft.client.gui.screen.Screen.hasShiftDown() || net.minecraft.client.gui.screen.Screen.hasControlDown()) {
+                    validTogglePress = false;
+                }
+            } else {
+                if (wasToggleDown) {
+                    // Just released
+                    wasToggleDown = false;
                     
-                    if (s.hudEditing) {
-                        // If HUD editing is ON, pressing menu key turns it OFF (and opens menu potentially, but TZ says "Toggles off")
-                        // TZ: "Для выхода из режима игрок снова нажимает Alt (открывает меню) -> Тумблер автоматически сбрасывается в ВЫКЛ."
-                        s.hudEditing = false;
-                        s.save();
-                        client.openScreen(new MainTradingScreen());
-                    } else {
-                        // Normal toggle behavior
-                        if (client.currentScreen == null) client.openScreen(new MainTradingScreen());
-                        else if (client.currentScreen instanceof MainTradingScreen) client.openScreen(null);
+                    if (validTogglePress) {
+                        // Action!
+                        if (s.hudEditing) {
+                            s.hudEditing = false;
+                            s.save();
+                            client.openScreen(new MainTradingScreen());
+                        } else {
+                            if (client.currentScreen == null) client.openScreen(new MainTradingScreen());
+                            else if (client.currentScreen instanceof MainTradingScreen) client.openScreen(null);
+                        }
                     }
                 }
             }

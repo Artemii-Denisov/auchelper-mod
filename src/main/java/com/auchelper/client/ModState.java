@@ -30,6 +30,9 @@ public class ModState {
     public String sellKeyName = "Y";
     public int sellKeyCode = 89; // GLFW_KEY_Y
     
+    public String searchKeyName = "H"; // Default Search Key
+    public int searchKeyCode = 72; // GLFW_KEY_H
+    
     public String toggleKeyName = "L_ALT";
     public int toggleKeyCode = 342; // GLFW_KEY_LEFT_ALT
 
@@ -73,6 +76,8 @@ public class ModState {
                     this.pvpMode = l.pvpMode;
                     this.sellKeyName = l.sellKeyName != null ? l.sellKeyName : "Y";
                     this.sellKeyCode = l.sellKeyCode != 0 ? l.sellKeyCode : 89;
+                    this.searchKeyName = l.searchKeyName != null ? l.searchKeyName : "H";
+                    this.searchKeyCode = l.searchKeyCode != 0 ? l.searchKeyCode : 72;
                     this.toggleKeyName = l.toggleKeyName != null ? l.toggleKeyName : "L_ALT";
                     this.toggleKeyCode = l.toggleKeyCode != 0 ? l.toggleKeyCode : 342;
                     if (l.itemDatabase != null) this.itemDatabase = l.itemDatabase;

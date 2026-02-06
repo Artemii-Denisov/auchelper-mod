@@ -25,7 +25,7 @@ public class OverlayRenderer extends DrawableHelper {
             ItemStack held = client.player != null ? client.player.getMainHandStack() : ItemStack.EMPTY;
             
             for (ItemPreset p : state.itemDatabase) {
-                if (!p.isVisible && !state.hudEditing) continue;
+                if (!p.isVisible) continue;
                 
                 int curX = p.x;
                 int curY = p.y;

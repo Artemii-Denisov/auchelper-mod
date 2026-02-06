@@ -19,7 +19,7 @@ public class ItemPreset {
     public String nbtString; 
     public int x = 10;
     public int y = 100;
-    public boolean isVisible = true;
+    public boolean isVisible = false; // Default: Hidden to prevent clutter
     public boolean isTotalPrice = false;
 
     public ItemPreset(ItemStack stack, double price, boolean isTotalPrice) {
