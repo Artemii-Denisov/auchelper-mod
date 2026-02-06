@@ -33,6 +33,12 @@ public class ModState {
     public String searchKeyName = "H"; // Default Search Key
     public int searchKeyCode = 72; // GLFW_KEY_H
     
+    public String editHudKeyName = "Z"; // Default HUD Edit Key
+    public int editHudKeyCode = 90; // GLFW_KEY_Z
+    
+    public String chatSearchKeyName = "PERIOD"; // Default Chat Search Key (.)
+    public int chatSearchKeyCode = 46; // GLFW_KEY_PERIOD
+    
     public String toggleKeyName = "L_ALT";
     public int toggleKeyCode = 342; // GLFW_KEY_LEFT_ALT
 
@@ -78,6 +84,10 @@ public class ModState {
                     this.sellKeyCode = l.sellKeyCode != 0 ? l.sellKeyCode : 89;
                     this.searchKeyName = l.searchKeyName != null ? l.searchKeyName : "H";
                     this.searchKeyCode = l.searchKeyCode != 0 ? l.searchKeyCode : 72;
+                    this.editHudKeyName = l.editHudKeyName != null ? l.editHudKeyName : "Z";
+                    this.editHudKeyCode = l.editHudKeyCode != 0 ? l.editHudKeyCode : 90;
+                    this.chatSearchKeyName = l.chatSearchKeyName != null ? l.chatSearchKeyName : "PERIOD";
+                    this.chatSearchKeyCode = l.chatSearchKeyCode != 0 ? l.chatSearchKeyCode : 46;
                     this.toggleKeyName = l.toggleKeyName != null ? l.toggleKeyName : "L_ALT";
                     this.toggleKeyCode = l.toggleKeyCode != 0 ? l.toggleKeyCode : 342;
                     if (l.itemDatabase != null) this.itemDatabase = l.itemDatabase;

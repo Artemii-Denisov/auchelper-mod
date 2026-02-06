@@ -38,8 +38,7 @@ public class OverlayRenderer extends DrawableHelper {
                 if (active) renderBorder(matrices, curX, curY, listW, 22, 0xFFFBBF24);
                 else if (state.hudEditing) renderBorder(matrices, curX, curY, listW, 22, 0x80FBBF24);
                 
-                ItemStack stack = new ItemStack(Registry.ITEM.get(new Identifier(p.itemId)));
-                client.getItemRenderer().renderInGuiWithOverrides(stack, curX + 4, curY + 3);
+                client.getItemRenderer().renderInGuiWithOverrides(p.getStack(), curX + 4, curY + 3);
                 
                 String price = formatK(p.pricePerItem);
                 

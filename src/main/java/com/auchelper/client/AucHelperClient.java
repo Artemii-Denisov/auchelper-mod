@@ -10,6 +10,7 @@ import net.fabricmc.fabric.api.client.command.v1.ClientCommandManager;
 import static net.fabricmc.fabric.api.client.command.v1.ClientCommandManager.literal;
 import static net.fabricmc.fabric.api.client.command.v1.ClientCommandManager.argument;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import org.lwjgl.glfw.GLFW;
 
 public class AucHelperClient implements ClientModInitializer {
 
@@ -19,6 +20,13 @@ public class AucHelperClient implements ClientModInitializer {
     // Toggle Key State
     private boolean wasToggleDown = false;
     private boolean validTogglePress = false;
+    
+    // Edit HUD Key State
+    private boolean wasEditHudDown = false;
+    private boolean validEditHudPress = false;
+    
+    // Dot Key State
+    private boolean wasDotDown = false;
 
     @Override
     public void onInitializeClient() {
@@ -34,12 +42,41 @@ public class AucHelperClient implements ClientModInitializer {
                 return 1;
             })))
         );
+        
+        ClientCommandManager.DISPATCHER.register(literal("s")
+            .then(argument("query", StringArgumentType.greedyString())
+            .executes(context -> {
+                String query = StringArgumentType.getString(context, "query");
+                MinecraftClient.getInstance().player.sendChatMessage("/ah search " + query);
+                return 1;
+            }))
+            .executes(context -> {
+                com.auchelper.core.SniperManager.trySellHeldItem(); // No, search!
+                // Search logic duplicate?
+                MinecraftClient client = MinecraftClient.getInstance();
+                if (client.player != null) {
+                    ItemStack held = client.player.getMainHandStack();
+                    if (!held.isEmpty()) client.player.sendChatMessage("/ah search " + held.getName().getString());
+                    else client.player.sendChatMessage("/ah search");
+                }
+                return 1;
+            })
+        );
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             ModState s = ModState.getInstance();
             if (client.player == null) return;
             
             long window = client.getWindow().getHandle();
+            
+            // Chat Search Shortcut
+            boolean isChatSearchDown = InputUtil.isKeyPressed(window, s.chatSearchKeyCode);
+            if (isChatSearchDown && !wasDotDown) {
+                if (client.currentScreen == null && !s.pvpMode) {
+                    client.openScreen(new net.minecraft.client.gui.screen.ChatScreen("/ah search "));
+                }
+            }
+            wasDotDown = isChatSearchDown;
             
             // Dynamic Sell Key
             if (InputUtil.isKeyPressed(window, s.sellKeyCode)) {
@@ -62,6 +99,22 @@ public class AucHelperClient implements ClientModInitializer {
                         } else {
                             client.player.sendChatMessage("/ah search");
                         }
+                    }
+                }
+            }
+            
+            // Dynamic Edit HUD Key
+            boolean isEditHudDown = InputUtil.isKeyPressed(window, s.editHudKeyCode);
+            if (isEditHudDown) {
+                if (!wasEditHudDown) { validEditHudPress = true; wasEditHudDown = true; }
+            } else {
+                if (wasEditHudDown) {
+                    wasEditHudDown = false;
+                    if (validEditHudPress && (client.currentScreen == null || client.currentScreen instanceof MainTradingScreen)) {
+                        s.hudEditing = !s.hudEditing;
+                        s.save();
+                        if (s.hudEditing) client.openScreen(new MainTradingScreen());
+                        else client.openScreen(null);
                     }
                 }
             }

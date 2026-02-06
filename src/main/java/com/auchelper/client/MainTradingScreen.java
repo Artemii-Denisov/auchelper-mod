@@ -35,12 +35,20 @@ public class MainTradingScreen extends Screen {
     // State
     private boolean listeningForSellKey = false;
     private boolean listeningForSearchKey = false;
+    private boolean listeningForEditHudKey = false;
+    private boolean listeningForChatSearchKey = false;
     private boolean listeningForToggleKey = false;
     private boolean isEditMode = false; 
     
     private boolean isDraggingWidget = false;
+    private boolean isScrolling = false;
     private ItemPreset draggedPreset = null;
     private int dragX, dragY;
+    
+    // Popup Edit State
+    private ItemPreset editingPreset = null;
+    private TextFieldWidget popupPriceField;
+    private List<CustomButton> popupButtons = new ArrayList<>();
     
     private float scrollAmount = 0;
 
@@ -228,6 +236,14 @@ public class MainTradingScreen extends Screen {
             addButtonWidget(new CustomButton(x+S_PAD, contentY, WINDOW_WIDTH-2*S_PAD, 20, "Клавиша поиска (/ah): " + searchKeyText, b -> { listeningForSearchKey = true; init(); }, CustomButton.Type.SECONDARY));
             contentY += 20 + GAP;
             
+            String chatSearchText = listeningForChatSearchKey ? "[ ... ]" : "[ " + state.chatSearchKeyName + " ]";
+            addButtonWidget(new CustomButton(x+S_PAD, contentY, WINDOW_WIDTH-2*S_PAD, 20, "Клавиша чат-поиска (.): " + chatSearchText, b -> { listeningForChatSearchKey = true; init(); }, CustomButton.Type.SECONDARY));
+            contentY += 20 + GAP;
+            
+            String editHudText = listeningForEditHudKey ? "[ ... ]" : "[ " + state.editHudKeyName + " ]";
+            addButtonWidget(new CustomButton(x+S_PAD, contentY, WINDOW_WIDTH-2*S_PAD, 20, "Клавиша редактора HUD: " + editHudText, b -> { listeningForEditHudKey = true; init(); }, CustomButton.Type.SECONDARY));
+            contentY += 20 + GAP;
+            
             String toggleText = listeningForToggleKey ? "[ ... ]" : "[ " + state.toggleKeyName + " ]";
             addButtonWidget(new CustomButton(x+S_PAD, contentY, WINDOW_WIDTH-2*S_PAD, 20, "Клавиша меню: " + toggleText, b -> { listeningForToggleKey = true; init(); }, CustomButton.Type.SECONDARY));
         }
@@ -249,8 +265,22 @@ public class MainTradingScreen extends Screen {
                 if (!p.isVisible) continue;
                 fill(matrices, p.x, p.y, p.x+40, p.y+22, 0x80000000);
                 renderDashedBorder(matrices, p.x, p.y, 40, 22, 0xFFFBBF24);
-                ItemStack stack = new ItemStack(Registry.ITEM.get(new Identifier(p.itemId)));
-                client.getItemRenderer().renderInGuiWithOverrides(stack, p.x+4, p.y+3);
+                client.getItemRenderer().renderInGuiWithOverrides(p.getStack(), p.x+4, p.y+3);
+            }
+            
+            if (editingPreset != null) {
+                fill(matrices, 0, 0, this.width, this.height, 0xA0000000);
+                int w = 180; int h = 130;
+                int px = (this.width - w) / 2;
+                int py = (this.height - h) / 2;
+                
+                fill(matrices, px, py, px + w, py + h, 0xFF1E293B);
+                renderDashedBorder(matrices, px, py, w, h, 0xFF3B82F6);
+                
+                drawCenteredText(matrices, textRenderer, "Редактирование", px + w/2, py + 10, 0xFFFFFFFF);
+                
+                if (popupPriceField != null) popupPriceField.render(matrices, mx, my, delta);
+                for (CustomButton btn : popupButtons) btn.render(matrices, mx, my, delta);
             }
         } else {
             this.renderBackground(matrices); 
@@ -322,10 +352,7 @@ public class MainTradingScreen extends Screen {
                      ItemPreset p = filtered.get(i);
                      int ry = startY + i*itemH;
                      if (ry >= listY - itemH && ry < listY + listH) {
-                         ItemStack stack = new ItemStack(Registry.ITEM.get(new Identifier(p.itemId)));
-                         if (p.nbtString != null) {
-                            try { stack.setTag(net.minecraft.nbt.StringNbtReader.parse(p.nbtString)); } catch(Exception e){}
-                         }
+                         ItemStack stack = p.getStack();
                          
                          client.getItemRenderer().renderInGuiWithOverrides(stack, x+10, ry);
                          if (mx >= x+10 && mx <= x+26 && my >= ry && my <= ry+16) {
@@ -386,13 +413,24 @@ public class MainTradingScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double x, double y, int b) {
+        if (editingPreset != null) {
+             if (popupPriceField != null) popupPriceField.mouseClicked(x, y, b);
+             for (CustomButton btn : new ArrayList<>(popupButtons)) btn.mouseClicked(x, y, b);
+             return true; 
+        }
+
         if (isEditMode) {
             ModState s = ModState.getInstance();
             for (ItemPreset p : s.itemDatabase) {
                 if (!p.isVisible) continue;
                 if (x >= p.x && x <= p.x + 40 && y >= p.y && y <= p.y + 22) {
-                    draggedPreset = p; dragX = (int)x - p.x; dragY = (int)y - p.y; isDraggingWidget = true;
-                    return true;
+                    if (b == 1) { // Right Click
+                        openPopup(p);
+                        return true;
+                    } else { // Left Click (Drag)
+                        draggedPreset = p; dragX = (int)x - p.x; dragY = (int)y - p.y; isDraggingWidget = true;
+                        return true;
+                    }
                 }
             }
             return false;
@@ -406,6 +444,19 @@ public class MainTradingScreen extends Screen {
             updateFocus(adjField, x, y);
         } else if (activeTab == 1) {
             updateFocus(searchField, x, y);
+            
+            int winH = 240;
+            int winY = (this.height - winH) / 2;
+            int winX = (this.width - WINDOW_WIDTH) / 2;
+            int listY = winY + 36;
+            int listH = winH - 46;
+            int barX = winX + WINDOW_WIDTH - 6;
+            
+            if (x >= barX && x <= barX + 6 && y >= listY && y <= listY + listH) {
+                isScrolling = true;
+                return true;
+            }
+            
             for(TextFieldWidget f : managerFields) updateFocus(f, x, y);
             for(CustomButton btn : listButtons) if(btn.mouseClicked(x, y, b)) return true;
         }
@@ -422,6 +473,7 @@ public class MainTradingScreen extends Screen {
     
     @Override 
     public boolean mouseReleased(double x, double y, int b) { 
+        isScrolling = false;
         if (isDraggingWidget) {
             isDraggingWidget = false; draggedPreset = null; ModState.getInstance().save();
             return true;
@@ -436,11 +488,38 @@ public class MainTradingScreen extends Screen {
             draggedPreset.y = (int)y - dragY;
             return true;
         }
+        
+        if (isScrolling && activeTab == 1) {
+            ModState s = ModState.getInstance();
+            List<ItemPreset> filtered = s.itemDatabase.stream()
+                .filter(p -> s.searchQuery.isEmpty() || p.displayName.toLowerCase().contains(s.searchQuery.toLowerCase()))
+                .collect(Collectors.toList());
+            
+            int contentH = filtered.size() * 24;
+            int listH = 240 - 46;
+            int maxScroll = Math.max(0, contentH - listH);
+            
+            if (maxScroll > 0) {
+                float ratio = (float)contentH / listH;
+                scrollAmount += dy * ratio;
+                if (scrollAmount < 0) scrollAmount = 0;
+                if (scrollAmount > maxScroll) scrollAmount = maxScroll;
+                init();
+            }
+            return true;
+        }
+        
         return super.mouseDragged(x,y,b,dx,dy); 
     }
 
     @Override
     public boolean keyPressed(int k, int s, int m) {
+        if (editingPreset != null) {
+            if (k == GLFW.GLFW_KEY_ESCAPE) { closePopup(); return true; }
+            if (popupPriceField != null) return popupPriceField.keyPressed(k, s, m);
+            return true;
+        }
+        
         if (isEditMode) {
             if (k == GLFW.GLFW_KEY_ESCAPE || k == ModState.getInstance().toggleKeyCode) {
                 isEditMode = false;
@@ -470,6 +549,24 @@ public class MainTradingScreen extends Screen {
             }
             listeningForSearchKey = false; init(); return true;
         }
+        if (listeningForChatSearchKey) {
+            if (k != GLFW.GLFW_KEY_ESCAPE) {
+                ModState st = ModState.getInstance();
+                st.chatSearchKeyCode = k;
+                st.chatSearchKeyName = getKeyName(k, s);
+                st.save();
+            }
+            listeningForChatSearchKey = false; init(); return true;
+        }
+        if (listeningForEditHudKey) {
+            if (k != GLFW.GLFW_KEY_ESCAPE) {
+                ModState st = ModState.getInstance();
+                st.editHudKeyCode = k;
+                st.editHudKeyName = getKeyName(k, s);
+                st.save();
+            }
+            listeningForEditHudKey = false; init(); return true;
+        }
         if (listeningForToggleKey) {
             if (k != GLFW.GLFW_KEY_ESCAPE) {
                 ModState st = ModState.getInstance();
@@ -489,6 +586,11 @@ public class MainTradingScreen extends Screen {
     
     @Override
     public boolean charTyped(char c, int m) {
+        if (editingPreset != null) {
+            if (popupPriceField != null) return popupPriceField.charTyped(c, m);
+            return true;
+        }
+
         if (activeTab == 1 && searchField.isFocused()) {
             return searchField.charTyped(c, m);
         }
@@ -498,5 +600,46 @@ public class MainTradingScreen extends Screen {
     private String getKeyName(int k, int s) {
         String n = GLFW.glfwGetKeyName(k, s);
         return n != null ? n.toUpperCase() : "K" + k;
+    }
+    
+    private void openPopup(ItemPreset p) {
+        this.editingPreset = p;
+        this.popupButtons.clear();
+        ModState s = ModState.getInstance();
+        
+        int w = 180; int h = 130;
+        int x = (this.width - w) / 2;
+        int y = (this.height - h) / 2;
+        
+        // Price Field
+        popupPriceField = new TextFieldWidget(textRenderer, x + 20, y + 35, w - 40, 20, new LiteralText("Price"));
+        popupPriceField.setMaxLength(32);
+        popupPriceField.setText(s.formatInput(p.pricePerItem));
+        
+        // Mode Button
+        String mTxt = p.isTotalPrice ? "Цена: Общая (Σ)" : "Цена: За шт ($)";
+        CustomButton modeBtn = new CustomButton(x + 20, y + 65, w - 40, 20, mTxt, b -> {
+            p.isTotalPrice = !p.isTotalPrice;
+            b.setMessage(new LiteralText(p.isTotalPrice ? "Цена: Общая (Σ)" : "Цена: За шт ($)"));
+        }, CustomButton.Type.SECONDARY);
+        popupButtons.add(modeBtn);
+        
+        // Save Button
+        CustomButton saveBtn = new CustomButton(x + 50, y + 95, w - 100, 20, "Сохранить", b -> {
+            p.pricePerItem = s.parseNumber(popupPriceField.getText());
+            s.save();
+            closePopup();
+        }, CustomButton.Type.PRIMARY);
+        popupButtons.add(saveBtn);
+        
+        // Close (X)
+        CustomButton closeBtn = new CustomButton(x + w - 20, y + 4, 16, 16, "x", b -> closePopup(), CustomButton.Type.TRANSPARENT);
+        popupButtons.add(closeBtn);
+    }
+    
+    private void closePopup() {
+        this.editingPreset = null;
+        this.popupPriceField = null;
+        this.popupButtons.clear();
     }
 }

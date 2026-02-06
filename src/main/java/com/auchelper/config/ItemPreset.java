@@ -21,6 +21,9 @@ public class ItemPreset {
     public int y = 100;
     public boolean isVisible = false; // Default: Hidden to prevent clutter
     public boolean isTotalPrice = false;
+    
+    private transient ItemStack cachedStack;
+    private transient NbtCompound cachedTag;
 
     public ItemPreset(ItemStack stack, double price, boolean isTotalPrice) {
         this.itemId = Registry.ITEM.getId(stack.getItem()).toString();
@@ -36,6 +39,29 @@ public class ItemPreset {
 
     // Для Gson
     public ItemPreset() {}
+    
+    public ItemStack getStack() {
+        if (cachedStack == null) {
+            Item item = Registry.ITEM.get(new Identifier(itemId));
+            cachedStack = new ItemStack(item);
+            if (nbtString != null && !nbtString.isEmpty()) {
+                try {
+                    cachedStack.setTag(StringNbtReader.parse(nbtString));
+                } catch (Exception e) { }
+            }
+        }
+        return cachedStack;
+    }
+    
+    private NbtCompound getTag() {
+        if (cachedTag == null && nbtString != null) {
+            try {
+                cachedTag = StringNbtReader.parse(nbtString);
+                cachedTag.remove("Damage");
+            } catch (Exception e) { }
+        }
+        return cachedTag;
+    }
 
     public boolean matches(ItemStack stack) {
         if (stack.isEmpty()) return false;
@@ -46,16 +72,7 @@ public class ItemPreset {
         NbtCompound stackTag = stack.hasTag() ? stack.getTag().copy() : null;
         if (stackTag != null) stackTag.remove("Damage");
 
-        NbtCompound presetTag = null;
-        try {
-            if (this.nbtString != null) {
-                presetTag = StringNbtReader.parse(this.nbtString);
-                presetTag.remove("Damage");
-            }
-        } catch (Exception e) {
-            // Fallback
-            return Objects.equals(this.nbtString, stack.hasTag() ? stack.getTag().toString() : null);
-        }
+        NbtCompound presetTag = getTag();
 
         boolean stackEmpty = stackTag == null || stackTag.isEmpty();
         boolean presetEmpty = presetTag == null || presetTag.isEmpty();
