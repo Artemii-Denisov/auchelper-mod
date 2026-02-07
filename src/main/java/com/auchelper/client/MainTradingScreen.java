@@ -7,6 +7,7 @@ import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.item.ItemStack;
+import net.minecraft.client.resource.language.I18n;
 import net.minecraft.text.LiteralText;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.registry.Registry;
@@ -33,17 +34,20 @@ public class MainTradingScreen extends Screen {
     private List<CustomButton> listButtons = new ArrayList<>(); // New list for clipped buttons
     
     // State
-    private boolean listeningForSellKey = false;
-    private boolean listeningForSearchKey = false;
-    private boolean listeningForEditHudKey = false;
+    private boolean listeningForOpenAuctionKey = false;
     private boolean listeningForChatSearchKey = false;
+    private boolean listeningForSmartSearchKey = false;
+    private boolean listeningForQuickSellKey = false;
+    private boolean listeningForAutoSellKey = false;
+    
+    private boolean listeningForEditHudKey = false;
     private boolean listeningForToggleKey = false;
     private boolean isEditMode = false; 
     
     private boolean isDraggingWidget = false;
     private boolean isScrolling = false;
     private ItemPreset draggedPreset = null;
-    private int dragX, dragY;
+    private double dragX, dragY;
     
     // Popup Edit State
     private ItemPreset editingPreset = null;
@@ -51,8 +55,22 @@ public class MainTradingScreen extends Screen {
     private List<CustomButton> popupButtons = new ArrayList<>();
     
     private float scrollAmount = 0;
+    private int settingsContentHeight = 0;
 
-    public MainTradingScreen() { super(new LiteralText("AucHelper Pro")); }
+    public MainTradingScreen() {  
+        super(new LiteralText("AucHelper Pro"));
+        this.activeTab = ModState.getInstance().lastActiveTab;
+    }
+
+    @Override
+    public void onClose() {
+        if (isDraggingWidget) {
+            isDraggingWidget = false;
+            draggedPreset = null;
+            ModState.getInstance().save();
+        }
+        super.onClose();
+    }
 
     @Override
     protected void init() {
@@ -70,9 +88,9 @@ public class MainTradingScreen extends Screen {
 
         // --- TABS ---
         int tabW = 24; int tabH = 24; int tabY = y - 28;
-        addButtonWidget(new CustomButton(x, tabY, tabW, tabH, "🧮", b -> { activeTab=0; init(); }, activeTab==0?CustomButton.Type.PRIMARY:CustomButton.Type.SECONDARY));
-        addButtonWidget(new CustomButton(x + tabW + 4, tabY, tabW, tabH, "📋", b -> { activeTab=1; init(); }, activeTab==1?CustomButton.Type.PRIMARY:CustomButton.Type.SECONDARY));
-        addButtonWidget(new CustomButton(x + (tabW + 4)*2, tabY, tabW, tabH, "⚙", b -> { activeTab=2; init(); }, activeTab==2?CustomButton.Type.PRIMARY:CustomButton.Type.SECONDARY));
+        addButtonWidget(new CustomButton(x, tabY, tabW, tabH, "🧮", b -> { activeTab=0; scrollAmount=0; state.lastActiveTab=0; state.save(); init(); }, activeTab==0?CustomButton.Type.PRIMARY:CustomButton.Type.SECONDARY));
+        addButtonWidget(new CustomButton(x + tabW + 4, tabY, tabW, tabH, "📋", b -> { activeTab=1; scrollAmount=0; state.lastActiveTab=1; state.save(); init(); }, activeTab==1?CustomButton.Type.PRIMARY:CustomButton.Type.SECONDARY));
+        addButtonWidget(new CustomButton(x + (tabW + 4)*2, tabY, tabW, tabH, "⚙", b -> { activeTab=2; scrollAmount=0; state.lastActiveTab=2; state.save(); init(); }, activeTab==2?CustomButton.Type.PRIMARY:CustomButton.Type.SECONDARY));
         
         // Close Button
         addButtonWidget(new CustomButton(x + WINDOW_WIDTH - 24, tabY, 24, 24, "✖", b -> client.openScreen(null), CustomButton.Type.SECONDARY));
@@ -141,15 +159,11 @@ public class MainTradingScreen extends Screen {
             addButtonWidget(new CustomButton(rowX + btnS + GAP + adjW + GAP + 24 + GAP, contentY, btnS, 20, "+", b -> { state.applyAdjustment(1); init(); }, CustomButton.Type.SECONDARY));
             contentY += 20 + GAP*2;
 
-            int footerY = y + winHeight - 24 - 10;
-            int bw = (WINDOW_WIDTH - 2*20 - 2*GAP)/3;
+            int footerY = y + winHeight - 24 - 25;
+            int bw = (WINDOW_WIDTH - 2*20 - GAP)/2;
             addButtonWidget(new CustomButton(x+20, footerY, bw, 24, "Копия", b -> state.copyToClipboard(String.valueOf(state.getSellPrice())), CustomButton.Type.SECONDARY));
             
-            addButtonWidget(new CustomButton(x+20+bw+GAP, footerY, bw, 24, "Все", b -> {
-                 if(client.player!=null) client.player.sendMessage(new LiteralText("§e[Helper] Массовая продажа в разработке!"), false);
-            }, CustomButton.Type.SECONDARY));
-            
-            addButtonWidget(new CustomButton(x+20+2*(bw+GAP), footerY, bw, 24, "Продать", b -> {
+            addButtonWidget(new CustomButton(x+20+bw+GAP, footerY, bw, 24, "Продать", b -> {
                 long p=state.getSellPrice(); 
                 if(p>0 && client.player!=null){ 
                     client.player.sendChatMessage("/ah sell " + p);
@@ -228,25 +242,259 @@ public class MainTradingScreen extends Screen {
             addButtonWidget(new CustomButton(x+S_PAD, contentY, WINDOW_WIDTH-2*S_PAD, 20, "ПвП Режим: " + (state.pvpMode?"ВКЛ":"ВЫКЛ"), b -> { state.pvpMode = !state.pvpMode; init(); state.save(); }, state.pvpMode?CustomButton.Type.PRIMARY:CustomButton.Type.SECONDARY));
             contentY += 20 + GAP;
             
-            String keyText = listeningForSellKey ? "[ ... ]" : "[ " + state.sellKeyName + " ]";
-            addButtonWidget(new CustomButton(x+S_PAD, contentY, WINDOW_WIDTH-2*S_PAD, 20, "Клавиша продажи: " + keyText, b -> { listeningForSellKey = true; init(); }, CustomButton.Type.SECONDARY));
+            // 1. Open Auction
+            String openText = listeningForOpenAuctionKey ? "[ ... ]" : "[ " + AucHelperClient.keyOpenAuction.getBoundKeyLocalizedText().getString().toUpperCase() + " ]";
+            addButtonWidget(new CustomButton(x+S_PAD, contentY, WINDOW_WIDTH-2*S_PAD, 20, "Открыть аукцион: " + openText, b -> { listeningForOpenAuctionKey = true; init(); }, CustomButton.Type.SECONDARY));
             contentY += 20 + GAP;
             
-            String searchKeyText = listeningForSearchKey ? "[ ... ]" : "[ " + state.searchKeyName + " ]";
-            addButtonWidget(new CustomButton(x+S_PAD, contentY, WINDOW_WIDTH-2*S_PAD, 20, "Клавиша поиска (/ah): " + searchKeyText, b -> { listeningForSearchKey = true; init(); }, CustomButton.Type.SECONDARY));
+            // 2. Chat Search
+            String chatText = listeningForChatSearchKey ? "[ ... ]" : "[ " + AucHelperClient.keyChatSearch.getBoundKeyLocalizedText().getString().toUpperCase() + " ]";
+            addButtonWidget(new CustomButton(x+S_PAD, contentY, WINDOW_WIDTH-2*S_PAD, 20, "Поиск в чате: " + chatText, b -> { listeningForChatSearchKey = true; init(); }, CustomButton.Type.SECONDARY));
             contentY += 20 + GAP;
             
-            String chatSearchText = listeningForChatSearchKey ? "[ ... ]" : "[ " + state.chatSearchKeyName + " ]";
-            addButtonWidget(new CustomButton(x+S_PAD, contentY, WINDOW_WIDTH-2*S_PAD, 20, "Клавиша чат-поиска (.): " + chatSearchText, b -> { listeningForChatSearchKey = true; init(); }, CustomButton.Type.SECONDARY));
+            // 3. Smart Search
+            String smartText = listeningForSmartSearchKey ? "[ ... ]" : "[ " + AucHelperClient.keySmartSearch.getBoundKeyLocalizedText().getString().toUpperCase() + " ]";
+            addButtonWidget(new CustomButton(x+S_PAD, contentY, WINDOW_WIDTH-2*S_PAD, 20, "Поиск предмета (Smart): " + smartText, b -> { listeningForSmartSearchKey = true; init(); }, CustomButton.Type.SECONDARY));
             contentY += 20 + GAP;
             
-            String editHudText = listeningForEditHudKey ? "[ ... ]" : "[ " + state.editHudKeyName + " ]";
+            // 4. Quick Sell
+            String sellText = listeningForQuickSellKey ? "[ ... ]" : "[ " + AucHelperClient.keyQuickSell.getBoundKeyLocalizedText().getString().toUpperCase() + " ]";
+            addButtonWidget(new CustomButton(x+S_PAD, contentY, WINDOW_WIDTH-2*S_PAD, 20, "Быстрая продажа (чат): " + sellText, b -> { listeningForQuickSellKey = true; init(); }, CustomButton.Type.SECONDARY));
+            contentY += 20 + GAP;
+            
+            String autoSellText = listeningForAutoSellKey ? "[ ... ]" : "[ " + AucHelperClient.keyAutoSell.getBoundKeyLocalizedText().getString().toUpperCase() + " ]";
+            addButtonWidget(new CustomButton(x+S_PAD, contentY, WINDOW_WIDTH-2*S_PAD, 20, "Авто-продажа (DB): " + autoSellText, b -> { listeningForAutoSellKey = true; init(); }, CustomButton.Type.SECONDARY));
+            contentY += 20 + GAP;
+            
+            String editHudText = listeningForEditHudKey ? "[ ... ]" : "[ " + AucHelperClient.keyEditHud.getBoundKeyLocalizedText().getString().toUpperCase() + " ]";
             addButtonWidget(new CustomButton(x+S_PAD, contentY, WINDOW_WIDTH-2*S_PAD, 20, "Клавиша редактора HUD: " + editHudText, b -> { listeningForEditHudKey = true; init(); }, CustomButton.Type.SECONDARY));
             contentY += 20 + GAP;
             
-            String toggleText = listeningForToggleKey ? "[ ... ]" : "[ " + state.toggleKeyName + " ]";
-            addButtonWidget(new CustomButton(x+S_PAD, contentY, WINDOW_WIDTH-2*S_PAD, 20, "Клавиша меню: " + toggleText, b -> { listeningForToggleKey = true; init(); }, CustomButton.Type.SECONDARY));
+        } else if (activeTab == 2) {
+            int S_PAD = 20;
+            int startY = y + 15 - (int)scrollAmount;
+            int curY = startY;
+
+            addScrollButton(new CustomButton(x+S_PAD, curY, WINDOW_WIDTH-2*S_PAD, 20, "Редактировать HUD", b -> { 
+                isEditMode = true; state.hudEditing = true; state.save(); init(); 
+            }, CustomButton.Type.SECONDARY));
+            curY += 20 + GAP;
+
+            addScrollButton(new CustomButton(x+S_PAD, curY, WINDOW_WIDTH-2*S_PAD, 20, "ПвП Режим: " + (state.pvpMode?"ВКЛ":"ВЫКЛ"), b -> { state.pvpMode = !state.pvpMode; init(); state.save(); }, state.pvpMode?CustomButton.Type.PRIMARY:CustomButton.Type.SECONDARY));
+            curY += 20 + GAP;
+            
+            // 1. Open Auction
+            String openText = listeningForOpenAuctionKey ? "[ ... ]" : "[ " + AucHelperClient.keyOpenAuction.getBoundKeyLocalizedText().getString().toUpperCase() + " ]";
+            addScrollButton(new CustomButton(x+S_PAD, curY, WINDOW_WIDTH-2*S_PAD, 20, "Открыть аукцион: " + openText, b -> { resetListeners(); listeningForOpenAuctionKey = true; init(); }, CustomButton.Type.SECONDARY));
+            curY += 20 + GAP;
+            
+            // 2. Chat Search
+            String chatText = listeningForChatSearchKey ? "[ ... ]" : "[ " + AucHelperClient.keyChatSearch.getBoundKeyLocalizedText().getString().toUpperCase() + " ]";
+            addScrollButton(new CustomButton(x+S_PAD, curY, WINDOW_WIDTH-2*S_PAD, 20, "Поиск в чате: " + chatText, b -> { resetListeners(); listeningForChatSearchKey = true; init(); }, CustomButton.Type.SECONDARY));
+            curY += 20 + GAP;
+            
+            // 3. Smart Search
+            String smartText = listeningForSmartSearchKey ? "[ ... ]" : "[ " + AucHelperClient.keySmartSearch.getBoundKeyLocalizedText().getString().toUpperCase() + " ]";
+            addScrollButton(new CustomButton(x+S_PAD, curY, WINDOW_WIDTH-2*S_PAD, 20, "Поиск предмета (Smart): " + smartText, b -> { resetListeners(); listeningForSmartSearchKey = true; init(); }, CustomButton.Type.SECONDARY));
+            curY += 20 + GAP;
+            
+            // 4. Quick Sell
+            String sellText = listeningForQuickSellKey ? "[ ... ]" : "[ " + AucHelperClient.keyQuickSell.getBoundKeyLocalizedText().getString().toUpperCase() + " ]";
+            addScrollButton(new CustomButton(x+S_PAD, curY, WINDOW_WIDTH-2*S_PAD, 20, "Быстрая продажа (чат): " + sellText, b -> { resetListeners(); listeningForQuickSellKey = true; init(); }, CustomButton.Type.SECONDARY));
+            curY += 20 + GAP;
+            
+            String autoSellText = listeningForAutoSellKey ? "[ ... ]" : "[ " + AucHelperClient.keyAutoSell.getBoundKeyLocalizedText().getString().toUpperCase() + " ]";
+            addScrollButton(new CustomButton(x+S_PAD, curY, WINDOW_WIDTH-2*S_PAD, 20, "Авто-продажа (DB): " + autoSellText, b -> { resetListeners(); listeningForAutoSellKey = true; init(); }, CustomButton.Type.SECONDARY));
+            curY += 20 + GAP;
+            
+            String editHudText = listeningForEditHudKey ? "[ ... ]" : "[ " + AucHelperClient.keyEditHud.getBoundKeyLocalizedText().getString().toUpperCase() + " ]";
+            addScrollButton(new CustomButton(x+S_PAD, curY, WINDOW_WIDTH-2*S_PAD, 20, "Клавиша редактора HUD: " + editHudText, b -> { resetListeners(); listeningForEditHudKey = true; init(); }, CustomButton.Type.SECONDARY));
+            curY += 20 + GAP;
+            
+            String toggleText = listeningForToggleKey ? "[ ... ]" : "[ " + AucHelperClient.keyToggleMenu.getBoundKeyLocalizedText().getString().toUpperCase() + " ]";
+            addScrollButton(new CustomButton(x+S_PAD, curY, WINDOW_WIDTH-2*S_PAD, 20, "Клавиша меню: " + toggleText, b -> { resetListeners(); listeningForToggleKey = true; init(); }, CustomButton.Type.SECONDARY));
+            curY += 20 + GAP;
+
+            settingsContentHeight = curY - startY;
         }
+    }
+
+    private void addScrollButton(CustomButton b) {
+        listButtons.add(b);
+        // Do NOT add to this.buttons to avoid rendering outside scissor
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double amount) {
+        int winHeight = 240;
+        int x = (this.width - WINDOW_WIDTH) / 2;
+        int y = (this.height - winHeight) / 2;
+        int listY = (activeTab == 1) ? (y + 36) : (y + 15);
+        int listH = (activeTab == 1) ? (winHeight - 46) : (winHeight - 25);
+
+        if (mouseX >= x && mouseX <= x + WINDOW_WIDTH && mouseY >= listY && mouseY <= listY + listH) {
+            int contentH = (activeTab == 1) ? (ModState.getInstance().itemDatabase.size() * 24) : settingsContentHeight;
+            int maxScroll = Math.max(0, contentH - listH);
+            float prev = scrollAmount;
+            scrollAmount = MathHelper.clamp(scrollAmount - (float)amount * 15, 0, maxScroll);
+            if (prev != scrollAmount) init(); 
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, amount);
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (editingPreset != null) {
+            if (keyCode == GLFW.GLFW_KEY_ESCAPE) { closePopup(); return true; }
+            if (popupPriceField != null && popupPriceField.keyPressed(keyCode, scanCode, modifiers)) return true;
+            return true; 
+        }
+
+        if (listeningForOpenAuctionKey || listeningForChatSearchKey || listeningForSmartSearchKey || 
+            listeningForQuickSellKey || listeningForAutoSellKey || listeningForEditHudKey || listeningForToggleKey) {
+            
+            if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+                resetListeners();
+                return true;
+            }
+
+            InputUtil.Key key = InputUtil.fromKeyCode(keyCode, scanCode);
+            if (listeningForOpenAuctionKey) setKey(AucHelperClient.keyOpenAuction, key);
+            else if (listeningForChatSearchKey) setKey(AucHelperClient.keyChatSearch, key);
+            else if (listeningForSmartSearchKey) setKey(AucHelperClient.keySmartSearch, key);
+            else if (listeningForQuickSellKey) setKey(AucHelperClient.keyQuickSell, key);
+            else if (listeningForAutoSellKey) setKey(AucHelperClient.keyAutoSell, key);
+            else if (listeningForEditHudKey) setKey(AucHelperClient.keyEditHud, key);
+            else if (listeningForToggleKey) setKey(AucHelperClient.keyToggleMenu, key);
+
+            resetListeners();
+            return true;
+        }
+
+        if (keyCode == GLFW.GLFW_KEY_ESCAPE && editingPreset != null) {
+            closePopup();
+            return true;
+        }
+
+        return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (editingPreset != null) {
+            if (popupPriceField != null && popupPriceField.mouseClicked(mouseX, mouseY, button)) return true;
+            for (CustomButton btn : popupButtons) {
+                if (btn.mouseClicked(mouseX, mouseY, button)) return true;
+            }
+            return true;
+        }
+
+        if (listeningForOpenAuctionKey || listeningForChatSearchKey || listeningForSmartSearchKey || 
+            listeningForQuickSellKey || listeningForAutoSellKey || listeningForEditHudKey || listeningForToggleKey) {
+            
+            InputUtil.Key key = InputUtil.Type.MOUSE.createFromCode(button);
+            
+            if (listeningForOpenAuctionKey) setKey(AucHelperClient.keyOpenAuction, key);
+            else if (listeningForChatSearchKey) setKey(AucHelperClient.keyChatSearch, key);
+            else if (listeningForSmartSearchKey) setKey(AucHelperClient.keySmartSearch, key);
+            else if (listeningForQuickSellKey) setKey(AucHelperClient.keyQuickSell, key);
+            else if (listeningForAutoSellKey) setKey(AucHelperClient.keyAutoSell, key);
+            else if (listeningForEditHudKey) setKey(AucHelperClient.keyEditHud, key);
+            else if (listeningForToggleKey) setKey(AucHelperClient.keyToggleMenu, key);
+
+            resetListeners();
+            return true;
+        }
+
+        if (isEditMode) {
+            // Check popup clicks first
+            if (editingPreset != null) {
+                if (popupPriceField != null && popupPriceField.mouseClicked(mouseX, mouseY, button)) return true;
+                for (CustomButton btn : popupButtons) {
+                    if (btn.mouseClicked(mouseX, mouseY, button)) return true;
+                }
+                // Click outside to close? (optional, but let's stick to X button)
+                return true; // Consume clicks while popup is open
+            }
+
+            ModState s = ModState.getInstance();
+            // Widget Clicks
+            for (ItemPreset p : s.itemDatabase) {
+                if (!p.isVisible) continue;
+                if (mouseX >= p.x && mouseX <= p.x + 40 && mouseY >= p.y && mouseY <= p.y + 22) {
+                    if (button == 0) { // Left Click - Drag
+                        draggedPreset = p;
+                        dragX = mouseX - p.x;
+                        dragY = mouseY - p.y;
+                        isDraggingWidget = true;
+                        return true;
+                    } else if (button == 1) { // Right Click - Edit
+                        openPopup(p);
+                        return true;
+                    }
+                }
+            }
+            return super.mouseClicked(mouseX, mouseY, button);
+        }
+
+        int winHeight = 240;
+        int x = (this.width - WINDOW_WIDTH) / 2;
+        int y = (this.height - winHeight) / 2;
+        int listY = (activeTab == 1) ? (y + 36) : (y + 15);
+        int listH = (activeTab == 1) ? (winHeight - 46) : (winHeight - 25);
+
+        // Check scrolling buttons and fields
+        if (mouseX >= x && mouseX <= x + WINDOW_WIDTH && mouseY >= listY && mouseY <= listY + listH) {
+            for (CustomButton b : listButtons) {
+                if (b.mouseClicked(mouseX, mouseY, button)) return true;
+            }
+            for (TextFieldWidget f : managerFields) {
+                if (f.mouseClicked(mouseX, mouseY, button)) return true;
+            }
+        }
+
+        return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY) {
+        if (isEditMode && isDraggingWidget && draggedPreset != null && button == 0) {
+            draggedPreset.x = (int)(mouseX - dragX);
+            draggedPreset.y = (int)(mouseY - dragY);
+            return true;
+        }
+        return super.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (isEditMode && isDraggingWidget) {
+            isDraggingWidget = false;
+            draggedPreset = null;
+            ModState.getInstance().save();
+            return true;
+        }
+        return super.mouseReleased(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean charTyped(char chr, int modifiers) {
+        if (editingPreset != null && popupPriceField != null) {
+            return popupPriceField.charTyped(chr, modifiers);
+        }
+        return super.charTyped(chr, modifiers);
+    }
+
+    private void resetListeners() {
+        listeningForOpenAuctionKey = false;
+        listeningForChatSearchKey = false;
+        listeningForSmartSearchKey = false;
+        listeningForQuickSellKey = false;
+        listeningForAutoSellKey = false;
+        listeningForEditHudKey = false;
+        listeningForToggleKey = false;
+        init();
     }
 
     private TextFieldWidget addField(int x, int y, int w, String h, String v, java.util.function.Consumer<String> c) {
@@ -259,7 +507,7 @@ public class MainTradingScreen extends Screen {
     @Override
     public void render(MatrixStack matrices, int mx, int my, float delta) {
         if (isEditMode) {
-            drawCenteredText(matrices, textRenderer, "Режим редактирования HUD. Нажмите ESC или ALT для сохранения.", this.width/2, 10, 0xFFFBBF24);
+            drawCenteredText(matrices, textRenderer, "Режим редактирования HUD. Нажмите ESC для сохранения.", this.width/2, 10, 0xFFFBBF24);
             ModState s = ModState.getInstance();
             for (ItemPreset p : s.itemDatabase) {
                 if (!p.isVisible) continue;
@@ -318,16 +566,16 @@ public class MainTradingScreen extends Screen {
                 if(qtyField!=null) qtyField.render(matrices,mx,my,delta);
                 if(adjField!=null) adjField.render(matrices,mx,my,delta);
                 
-            } else if (activeTab == 1) {
-                 if(searchField!=null) {
+            } else if (activeTab == 1 || activeTab == 2) {
+                 if(activeTab == 1 && searchField!=null) {
                      searchField.render(matrices,mx,my,delta);
                      if (searchField.getText().isEmpty() && !searchField.isFocused()) {
                         textRenderer.draw(matrices, new LiteralText("Поиск..."), searchField.x + 4, searchField.y + 6, 0xFF64748B);
                      }
                  }
                  
-                 int listY = y + 10 + 20 + 6;
-                 int listH = y + winHeight - 10 - listY;
+                 int listY = (activeTab == 1) ? (y + 36) : (y + 15);
+                 int listH = (activeTab == 1) ? (winHeight - 46) : (winHeight - 25);
                  
                  double scale = client.getWindow().getScaleFactor();
                  int sx = (int)(x * scale);
@@ -337,42 +585,40 @@ public class MainTradingScreen extends Screen {
                  
                  RenderSystem.enableScissor(sx, sy, sw, sh);
                  
-                 int itemH = 24;
-                 
-                 List<ItemPreset> filtered = s.itemDatabase.stream()
-                    .filter(p -> s.searchQuery.isEmpty() || p.displayName.toLowerCase().contains(s.searchQuery.toLowerCase()))
-                    .collect(Collectors.toList());
-                    
-                 int contentH = filtered.size() * itemH;
-                 int maxScroll = Math.max(0, contentH - listH);
-                 int startY = listY - (int)scrollAmount;
-                 
                  ItemStack tooltipStack = null;
-                 for(int i=0; i<filtered.size(); i++) {
-                     ItemPreset p = filtered.get(i);
-                     int ry = startY + i*itemH;
-                     if (ry >= listY - itemH && ry < listY + listH) {
-                         ItemStack stack = p.getStack();
-                         
-                         client.getItemRenderer().renderInGuiWithOverrides(stack, x+10, ry);
-                         if (mx >= x+10 && mx <= x+26 && my >= ry && my <= ry+16) {
-                             tooltipStack = stack;
+                 int contentH = 0;
+                 
+                 if (activeTab == 1) {
+                     int itemH = 24;
+                     List<ItemPreset> filtered = s.itemDatabase.stream()
+                        .filter(p -> s.searchQuery.isEmpty() || p.displayName.toLowerCase().contains(s.searchQuery.toLowerCase()))
+                        .collect(Collectors.toList());
+                     contentH = filtered.size() * itemH;
+                     
+                     int startY = listY - (int)scrollAmount;
+                     for(int i=0; i<filtered.size(); i++) {
+                         ItemPreset p = filtered.get(i);
+                         int ry = startY + i*itemH;
+                         if (ry >= listY - itemH && ry < listY + listH) {
+                             ItemStack stack = p.getStack();
+                             client.getItemRenderer().renderInGuiWithOverrides(stack, x+10, ry);
+                             if (mx >= x+10 && mx <= x+26 && my >= ry && my <= ry+16) tooltipStack = stack;
+                             String name = p.displayName.length()>10 ? p.displayName.substring(0,10)+".." : p.displayName;
+                             textRenderer.draw(matrices, new LiteralText(name), x+30, ry+6, 0xFFE2E8F0);
                          }
-                         
-                         String name = p.displayName.length()>10 ? p.displayName.substring(0,10)+".." : p.displayName;
-                         textRenderer.draw(matrices, new LiteralText(name), x+30, ry+6, 0xFFE2E8F0);
-                         
-                         // No extra text indicator needed since we have a button now?
-                         // The button itself shows $ or Σ.
                      }
+                     for(TextFieldWidget f : managerFields) f.render(matrices,mx,my,delta);
+                 } else {
+                     contentH = settingsContentHeight;
                  }
-                 for(TextFieldWidget f : managerFields) f.render(matrices,mx,my,delta);
+                 
                  for(CustomButton b : listButtons) b.render(matrices, mx, my, delta);
                  
                  RenderSystem.disableScissor();
                  
                  if (tooltipStack != null) renderTooltip(matrices, tooltipStack, mx, my);
                  
+                 int maxScroll = Math.max(0, contentH - listH);
                  if (maxScroll > 0) {
                      int barH = (int)((float)listH / contentH * listH);
                      if (barH < 20) barH = 20;
@@ -382,25 +628,24 @@ public class MainTradingScreen extends Screen {
                      fill(matrices, barX, barY, barX+4, barY+barH, 0xFF606060);
                  }
             }
+            
+            // Watermark
+            if (activeTab == 0) {
+                String wm = "@made by DeKanDeR";
+                float wmScale = 0.75f;
+                int wmW = textRenderer.getWidth(wm);
+                int wx = x + WINDOW_WIDTH - (int)(wmW * wmScale) - 4;
+                int wy = y + winHeight - 10;
+                
+                matrices.push();
+                matrices.translate(wx, wy, 0);
+                matrices.scale(wmScale, wmScale, 1);
+                textRenderer.drawWithShadow(matrices, new LiteralText(wm), 0, 0, 0xFFAA00);
+                matrices.pop();
+            }
+            
             super.render(matrices, mx, my, delta);
         }
-    }
-    
-    @Override
-    public boolean mouseScrolled(double x, double y, double amount) {
-        if (activeTab == 1) {
-            int listH = 240 - 10 - (10 + 20 + 6);
-            int contentH = ModState.getInstance().itemDatabase.size() * 24; 
-            int maxScroll = Math.max(0, contentH - listH);
-            
-            scrollAmount -= amount * 20; 
-            if (scrollAmount < 0) scrollAmount = 0;
-            if (scrollAmount > maxScroll) scrollAmount = maxScroll;
-            
-            init(); 
-            return true;
-        }
-        return super.mouseScrolled(x, y, amount);
     }
 
     private void renderDashedBorder(MatrixStack m, int x, int y, int w, int h, int col) {
@@ -410,196 +655,14 @@ public class MainTradingScreen extends Screen {
         for (int i = 0; i < h; i += step * 2) fill(m, x + w - 1, y + i, x + w, y + Math.min(i + step, h), col);
         for (int i = 0; i < w; i += step * 2) fill(m, x + i, y + h - 1, x + Math.min(i + step, w), y + h, col);
     }
-
-    @Override
-    public boolean mouseClicked(double x, double y, int b) {
-        if (editingPreset != null) {
-             if (popupPriceField != null) popupPriceField.mouseClicked(x, y, b);
-             for (CustomButton btn : new ArrayList<>(popupButtons)) btn.mouseClicked(x, y, b);
-             return true; 
-        }
-
-        if (isEditMode) {
-            ModState s = ModState.getInstance();
-            for (ItemPreset p : s.itemDatabase) {
-                if (!p.isVisible) continue;
-                if (x >= p.x && x <= p.x + 40 && y >= p.y && y <= p.y + 22) {
-                    if (b == 1) { // Right Click
-                        openPopup(p);
-                        return true;
-                    } else { // Left Click (Drag)
-                        draggedPreset = p; dragX = (int)x - p.x; dragY = (int)y - p.y; isDraggingWidget = true;
-                        return true;
-                    }
-                }
-            }
-            return false;
-        }
-        
-        boolean handled = super.mouseClicked(x, y, b);
-        
-        if (activeTab == 0) {
-            updateFocus(priceField, x, y);
-            updateFocus(qtyField, x, y);
-            updateFocus(adjField, x, y);
-        } else if (activeTab == 1) {
-            updateFocus(searchField, x, y);
-            
-            int winH = 240;
-            int winY = (this.height - winH) / 2;
-            int winX = (this.width - WINDOW_WIDTH) / 2;
-            int listY = winY + 36;
-            int listH = winH - 46;
-            int barX = winX + WINDOW_WIDTH - 6;
-            
-            if (x >= barX && x <= barX + 6 && y >= listY && y <= listY + listH) {
-                isScrolling = true;
-                return true;
-            }
-            
-            for(TextFieldWidget f : managerFields) updateFocus(f, x, y);
-            for(CustomButton btn : listButtons) if(btn.mouseClicked(x, y, b)) return true;
-        }
-        
-        return handled;
-    }
     
-    private void updateFocus(TextFieldWidget f, double x, double y) {
-        if (f == null || !f.isVisible()) return;
-        if (!f.isMouseOver(x, y)) {
-            f.setTextFieldFocused(false);
-        }
-    }
+    // ...
     
-    @Override 
-    public boolean mouseReleased(double x, double y, int b) { 
-        isScrolling = false;
-        if (isDraggingWidget) {
-            isDraggingWidget = false; draggedPreset = null; ModState.getInstance().save();
-            return true;
-        }
-        return super.mouseReleased(x,y,b); 
-    }
-    
-    @Override 
-    public boolean mouseDragged(double x, double y, int b, double dx, double dy) { 
-        if (isDraggingWidget && draggedPreset != null) {
-            draggedPreset.x = (int)x - dragX;
-            draggedPreset.y = (int)y - dragY;
-            return true;
-        }
-        
-        if (isScrolling && activeTab == 1) {
-            ModState s = ModState.getInstance();
-            List<ItemPreset> filtered = s.itemDatabase.stream()
-                .filter(p -> s.searchQuery.isEmpty() || p.displayName.toLowerCase().contains(s.searchQuery.toLowerCase()))
-                .collect(Collectors.toList());
-            
-            int contentH = filtered.size() * 24;
-            int listH = 240 - 46;
-            int maxScroll = Math.max(0, contentH - listH);
-            
-            if (maxScroll > 0) {
-                float ratio = (float)contentH / listH;
-                scrollAmount += dy * ratio;
-                if (scrollAmount < 0) scrollAmount = 0;
-                if (scrollAmount > maxScroll) scrollAmount = maxScroll;
-                init();
-            }
-            return true;
-        }
-        
-        return super.mouseDragged(x,y,b,dx,dy); 
-    }
-
-    @Override
-    public boolean keyPressed(int k, int s, int m) {
-        if (editingPreset != null) {
-            if (k == GLFW.GLFW_KEY_ESCAPE) { closePopup(); return true; }
-            if (popupPriceField != null) return popupPriceField.keyPressed(k, s, m);
-            return true;
-        }
-        
-        if (isEditMode) {
-            if (k == GLFW.GLFW_KEY_ESCAPE || k == ModState.getInstance().toggleKeyCode) {
-                isEditMode = false;
-                ModState.getInstance().hudEditing = false;
-                ModState.getInstance().save();
-                init(); 
-                return true;
-            }
-            return false;
-        }
-    
-        if (listeningForSellKey) {
-            if (k != GLFW.GLFW_KEY_ESCAPE) {
-                ModState st = ModState.getInstance();
-                st.sellKeyCode = k;
-                st.sellKeyName = getKeyName(k, s);
-                st.save();
-            }
-            listeningForSellKey = false; init(); return true;
-        }
-        if (listeningForSearchKey) {
-            if (k != GLFW.GLFW_KEY_ESCAPE) {
-                ModState st = ModState.getInstance();
-                st.searchKeyCode = k;
-                st.searchKeyName = getKeyName(k, s);
-                st.save();
-            }
-            listeningForSearchKey = false; init(); return true;
-        }
-        if (listeningForChatSearchKey) {
-            if (k != GLFW.GLFW_KEY_ESCAPE) {
-                ModState st = ModState.getInstance();
-                st.chatSearchKeyCode = k;
-                st.chatSearchKeyName = getKeyName(k, s);
-                st.save();
-            }
-            listeningForChatSearchKey = false; init(); return true;
-        }
-        if (listeningForEditHudKey) {
-            if (k != GLFW.GLFW_KEY_ESCAPE) {
-                ModState st = ModState.getInstance();
-                st.editHudKeyCode = k;
-                st.editHudKeyName = getKeyName(k, s);
-                st.save();
-            }
-            listeningForEditHudKey = false; init(); return true;
-        }
-        if (listeningForToggleKey) {
-            if (k != GLFW.GLFW_KEY_ESCAPE) {
-                ModState st = ModState.getInstance();
-                st.toggleKeyCode = k;
-                st.toggleKeyName = getKeyName(k, s);
-                st.save();
-            }
-            listeningForToggleKey = false; init(); return true;
-        }
-        
-        if (activeTab == 1 && searchField.isFocused()) {
-            return searchField.keyPressed(k, s, m);
-        }
-        
-        return super.keyPressed(k, s, m);
-    }
-    
-    @Override
-    public boolean charTyped(char c, int m) {
-        if (editingPreset != null) {
-            if (popupPriceField != null) return popupPriceField.charTyped(c, m);
-            return true;
-        }
-
-        if (activeTab == 1 && searchField.isFocused()) {
-            return searchField.charTyped(c, m);
-        }
-        return super.charTyped(c, m);
-    }
-    
-    private String getKeyName(int k, int s) {
-        String n = GLFW.glfwGetKeyName(k, s);
-        return n != null ? n.toUpperCase() : "K" + k;
+    private CustomButton bindBtn(int x, int y, int w, int h, String name, net.minecraft.client.option.KeyBinding kb, net.minecraft.client.gui.widget.ButtonWidget.PressAction onPress, boolean listening) {
+        String key = listening ? "..." : kb.getBoundKeyLocalizedText().getString().toUpperCase();
+        if (key.contains("MOUSE BUTTON ")) key = "M" + key.substring(13);
+        String label = name + ": " + key;
+        return new CustomButton(x, y, w, h, label, onPress, CustomButton.Type.SECONDARY);
     }
     
     private void openPopup(ItemPreset p) {
@@ -641,5 +704,12 @@ public class MainTradingScreen extends Screen {
         this.editingPreset = null;
         this.popupPriceField = null;
         this.popupButtons.clear();
+    }
+    
+    private void setKey(net.minecraft.client.option.KeyBinding kb, InputUtil.Key key) {
+        kb.setBoundKey(key);
+        net.minecraft.client.option.KeyBinding.updateKeysByCode();
+        client.options.write();
+        init();
     }
 }

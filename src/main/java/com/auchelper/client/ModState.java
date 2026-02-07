@@ -36,11 +36,26 @@ public class ModState {
     public String editHudKeyName = "Z"; // Default HUD Edit Key
     public int editHudKeyCode = 90; // GLFW_KEY_Z
     
-    public String chatSearchKeyName = "PERIOD"; // Default Chat Search Key (.)
-    public int chatSearchKeyCode = 46; // GLFW_KEY_PERIOD
+    // 1. Open Auction (/ah)
+    public String openAuctionKeyName = "NONE";
+    public int openAuctionKeyCode = -1;
+    
+    // 2. Chat Search (/ah search )
+    public String chatSearchKeyName = "PERIOD"; 
+    public int chatSearchKeyCode = 46; 
+    
+    // 3. Smart Search (/ah search Item)
+    public String smartSearchKeyName = "H";
+    public int smartSearchKeyCode = 72; 
+    
+    // 4. Quick Sell (/ah sell )
+    public String quickSellKeyName = "NONE";
+    public int quickSellKeyCode = -1;
     
     public String toggleKeyName = "L_ALT";
     public int toggleKeyCode = 342; // GLFW_KEY_LEFT_ALT
+    
+    public int lastActiveTab = 0;
 
     public List<ItemPreset> itemDatabase = new ArrayList<>();
     
@@ -86,10 +101,24 @@ public class ModState {
                     this.searchKeyCode = l.searchKeyCode != 0 ? l.searchKeyCode : 72;
                     this.editHudKeyName = l.editHudKeyName != null ? l.editHudKeyName : "Z";
                     this.editHudKeyCode = l.editHudKeyCode != 0 ? l.editHudKeyCode : 90;
+                    this.editHudKeyName = l.editHudKeyName != null ? l.editHudKeyName : "Z";
+                    this.editHudKeyCode = l.editHudKeyCode != 0 ? l.editHudKeyCode : 90;
+                    
+                    this.openAuctionKeyName = l.openAuctionKeyName != null ? l.openAuctionKeyName : "NONE";
+                    this.openAuctionKeyCode = l.openAuctionKeyCode;
+                    
                     this.chatSearchKeyName = l.chatSearchKeyName != null ? l.chatSearchKeyName : "PERIOD";
                     this.chatSearchKeyCode = l.chatSearchKeyCode != 0 ? l.chatSearchKeyCode : 46;
+                    
+                    this.smartSearchKeyName = l.smartSearchKeyName != null ? l.smartSearchKeyName : "H";
+                    this.smartSearchKeyCode = l.smartSearchKeyCode != 0 ? l.smartSearchKeyCode : 72;
+                    
+                    this.quickSellKeyName = l.quickSellKeyName != null ? l.quickSellKeyName : "NONE";
+                    this.quickSellKeyCode = l.quickSellKeyCode;
+                    
                     this.toggleKeyName = l.toggleKeyName != null ? l.toggleKeyName : "L_ALT";
                     this.toggleKeyCode = l.toggleKeyCode != 0 ? l.toggleKeyCode : 342;
+                    this.lastActiveTab = l.lastActiveTab;
                     if (l.itemDatabase != null) this.itemDatabase = l.itemDatabase;
                     this.mode = l.mode; this.pricePerItemInput = l.pricePerItemInput;
                 }
