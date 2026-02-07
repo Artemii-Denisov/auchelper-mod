@@ -1,0 +1,10 @@
+{
+  "category.auchelper": "AucHelper Pro",
+  "key.auchelper.open_auction": "Открыть аукцион",
+  "key.auchelper.chat_search": "Поиск в чате",
+  "key.auchelper.smart_search": "Поиск предмета (Smart)",
+  "key.auchelper.quick_sell": "Быстрая продажа (чат)",
+  "key.auchelper.auto_sell": "Авто-продажа (DB)",
+  "key.auchelper.edit_hud": "Редактор HUD",
+  "key.auchelper.toggle_menu": "Меню мода"
+}

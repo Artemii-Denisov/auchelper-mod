@@ -1,9 +1,9 @@
 package com.auchelper.client;
 
+import com.auchelper.util.TextHelper;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.text.LiteralText;
 
 public class CustomButton extends ButtonWidget {
     
@@ -13,7 +13,7 @@ public class CustomButton extends ButtonWidget {
     private int customTextColor = -1;
 
     public CustomButton(int x, int y, int width, int height, String message, PressAction onPress, Type type) {
-        super(x, y, width, height, new LiteralText(message), onPress);
+        super(x, y, width, height, TextHelper.literal(message), onPress);
         this.type = type;
     }
     

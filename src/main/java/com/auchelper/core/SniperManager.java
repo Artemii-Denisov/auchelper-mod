@@ -3,9 +3,9 @@ package com.auchelper.core;
 import com.auchelper.client.ModState;
 import com.auchelper.client.ToastManager;
 import com.auchelper.config.ItemPreset;
+import com.auchelper.util.TextHelper;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.item.ItemStack;
-import net.minecraft.text.LiteralText;
 
 import java.util.Optional;
 
@@ -34,9 +34,9 @@ public class SniperManager {
             String command = "/ah sell " + total;
             client.player.sendChatMessage(command);
             
-            client.player.sendMessage(new LiteralText("§7[Helper] Пробую продать за §6" + ModState.getInstance().formatCurrency(total) + "..."), false);
+            client.player.sendMessage(TextHelper.literal("§7[Helper] Пробую продать за §6" + ModState.getInstance().formatCurrency(total) + "..."), false);
         } else {
-            client.player.sendMessage(new LiteralText("§c[Helper] Нет в базе!"), false);
+            client.player.sendMessage(TextHelper.literal("§c[Helper] Нет в базе!"), false);
         }
     }
     
@@ -45,11 +45,11 @@ public class SniperManager {
         if (client.player == null) return;
         ItemStack held = client.player.getMainHandStack();
         if (held.isEmpty()) {
-            client.player.sendMessage(new LiteralText("§c[Helper] Возьмите предмет!"), false);
+            client.player.sendMessage(TextHelper.literal("§c[Helper] Возьмите предмет!"), false);
             return;
         }
         if (price <= 0) {
-            client.player.sendMessage(new LiteralText("§c[Helper] Цена <= 0!"), false);
+            client.player.sendMessage(TextHelper.literal("§c[Helper] Цена <= 0!"), false);
             return;
         }
         
@@ -60,7 +60,7 @@ public class SniperManager {
         state.save();
         
         String type = isTotalPrice ? " (Общ)" : " (шт)";
-        client.player.sendMessage(new LiteralText("§a[Helper] Сохранено: " + held.getName().getString() + type), false);
+        client.player.sendMessage(TextHelper.literal("§a[Helper] Сохранено: " + held.getName().getString() + type), false);
     }
     
     public static void saveHeldItem(double price) {

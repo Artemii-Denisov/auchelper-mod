@@ -10,9 +10,29 @@ build/
 *.ipr
 out/
 
+# Eclipse files
+.classpath
+.project
+.settings/
+bin/
+
+# VS Code
+.vscode/
+
 # Fabric
 run/
+
+# Logs
+*.log
+debug.log
+debug.log.gz
+latest.log
 
 # OS junk
 .DS_Store
 Thumbs.db
+
+# Misc
+*.class
+*.jar
+!gradle/wrapper/gradle-wrapper.jar

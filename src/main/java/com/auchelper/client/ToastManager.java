@@ -1,10 +1,10 @@
 package com.auchelper.client;
 
+import com.auchelper.util.TextHelper;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawableHelper;
 import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.text.LiteralText;
 
 public class ToastManager {
     private static ToastManager instance;
@@ -56,6 +56,6 @@ public class ToastManager {
         DrawableHelper.fill(matrices, x, y, x + 1, y + h, border);
         DrawableHelper.fill(matrices, x + w - 1, y, x + w, y + h, border);
 
-        tr.draw(matrices, new LiteralText(message), x + 10, y + 6, 0xFFFFFFFF);
+        tr.draw(matrices, TextHelper.literal(message), x + 10, y + 6, 0xFFFFFFFF);
     }
 }

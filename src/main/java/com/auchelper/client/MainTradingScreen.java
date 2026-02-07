@@ -2,18 +2,14 @@ package com.auchelper.client;
 
 import com.auchelper.config.ItemPreset;
 import com.auchelper.core.SniperManager;
+import com.auchelper.util.TextHelper;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.item.ItemStack;
-import net.minecraft.client.resource.language.I18n;
-import net.minecraft.text.LiteralText;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.registry.Registry;
 import net.minecraft.util.math.MathHelper;
 import org.lwjgl.glfw.GLFW;
-import org.lwjgl.opengl.GL11;
 import com.mojang.blaze3d.systems.RenderSystem;
 
 import java.util.ArrayList;
@@ -58,7 +54,7 @@ public class MainTradingScreen extends Screen {
     private int settingsContentHeight = 0;
 
     public MainTradingScreen() {  
-        super(new LiteralText("AucHelper Pro"));
+        super(TextHelper.literal("AucHelper Pro"));
         this.activeTab = ModState.getInstance().lastActiveTab;
     }
 
@@ -151,11 +147,11 @@ public class MainTradingScreen extends Screen {
             int rowX = x + (WINDOW_WIDTH - (adjW + 2*btnS + 2*GAP + 24))/2;
             addButtonWidget(new CustomButton(rowX, contentY, btnS, 20, "-", b -> { state.applyAdjustment(-1); init(); }, CustomButton.Type.SECONDARY));
             
-            TextFieldWidget af = new TextFieldWidget(textRenderer, rowX + btnS + GAP, contentY+1, adjW, 18, new LiteralText(""));
+            TextFieldWidget af = new TextFieldWidget(textRenderer, rowX + btnS + GAP, contentY+1, adjW, 18, TextHelper.literal(""));
             af.setText(state.adjustmentInput); af.setChangedListener(s -> state.adjustmentInput = s);
             addChild(af); adjField = af; 
             
-            addButtonWidget(new CustomButton(rowX + btnS + GAP + adjW + GAP, contentY, 24, 20, state.adjustmentIsPercent?"%":"$", b -> { state.adjustmentIsPercent=!state.adjustmentIsPercent; b.setMessage(new LiteralText(state.adjustmentIsPercent?"%":"$")); }, CustomButton.Type.SECONDARY));
+            addButtonWidget(new CustomButton(rowX + btnS + GAP + adjW + GAP, contentY, 24, 20, state.adjustmentIsPercent?"%":"$", b -> { state.adjustmentIsPercent=!state.adjustmentIsPercent; b.setMessage(TextHelper.literal(state.adjustmentIsPercent?"%":"$")); }, CustomButton.Type.SECONDARY));
             addButtonWidget(new CustomButton(rowX + btnS + GAP + adjW + GAP + 24 + GAP, contentY, btnS, 20, "+", b -> { state.applyAdjustment(1); init(); }, CustomButton.Type.SECONDARY));
             contentY += 20 + GAP*2;
 
@@ -205,7 +201,7 @@ public class MainTradingScreen extends Screen {
                     int inputX = modeX - 45 - 4;
                     
                     // Price Input
-                    TextFieldWidget pf = new TextFieldWidget(textRenderer, inputX, rowY+2, 45, 16, new LiteralText("")); 
+                    TextFieldWidget pf = new TextFieldWidget(textRenderer, inputX, rowY+2, 45, 16, TextHelper.literal("")); 
                     pf.setText(state.formatInput(p.pricePerItem));
                     pf.setChangedListener(s -> { p.pricePerItem = state.parseNumber(s); state.save(); });
                     addChild(pf); managerFields.add(pf);
@@ -223,7 +219,7 @@ public class MainTradingScreen extends Screen {
                     listButtons.add(mBtn);
                     
                     // Eye
-                    listButtons.add(new CustomButton(eyeX, rowY+2, 18, 16, p.isVisible ? "👁" : "Ø", b -> { p.isVisible = !p.isVisible; b.setMessage(new LiteralText(p.isVisible ? "👁" : "Ø")); state.save(); }, CustomButton.Type.TRANSPARENT));
+                    listButtons.add(new CustomButton(eyeX, rowY+2, 18, 16, p.isVisible ? "👁" : "Ø", b -> { p.isVisible = !p.isVisible; b.setMessage(TextHelper.literal(p.isVisible ? "👁" : "Ø")); state.save(); }, CustomButton.Type.TRANSPARENT));
                     
                     // Delete
                     int idx = state.itemDatabase.indexOf(p);
@@ -498,7 +494,7 @@ public class MainTradingScreen extends Screen {
     }
 
     private TextFieldWidget addField(int x, int y, int w, String h, String v, java.util.function.Consumer<String> c) {
-        TextFieldWidget f = new TextFieldWidget(textRenderer, x, y, w, 20, new LiteralText(h));
+        TextFieldWidget f = new TextFieldWidget(textRenderer, x, y, w, 20, TextHelper.literal(h));
         f.setMaxLength(32); f.setText(v); f.setChangedListener(c);
         addChild(f); return f;
     }
@@ -554,7 +550,7 @@ public class MainTradingScreen extends Screen {
                 int centerY = y + 68;
                 
                 matrices.push(); matrices.translate(centerX, centerY, 0); matrices.scale(sc,sc,1);
-                textRenderer.drawWithShadow(matrices, new LiteralText(r), 0, 0, t.accentGold);
+                textRenderer.drawWithShadow(matrices, TextHelper.literal(r), 0, 0, t.accentGold);
                 matrices.pop();
                 
                 if(priceField!=null) {
@@ -570,7 +566,7 @@ public class MainTradingScreen extends Screen {
                  if(activeTab == 1 && searchField!=null) {
                      searchField.render(matrices,mx,my,delta);
                      if (searchField.getText().isEmpty() && !searchField.isFocused()) {
-                        textRenderer.draw(matrices, new LiteralText("Поиск..."), searchField.x + 4, searchField.y + 6, 0xFF64748B);
+                        textRenderer.draw(matrices, TextHelper.literal("Поиск..."), searchField.x + 4, searchField.y + 6, 0xFF64748B);
                      }
                  }
                  
@@ -604,7 +600,7 @@ public class MainTradingScreen extends Screen {
                              client.getItemRenderer().renderInGuiWithOverrides(stack, x+10, ry);
                              if (mx >= x+10 && mx <= x+26 && my >= ry && my <= ry+16) tooltipStack = stack;
                              String name = p.displayName.length()>10 ? p.displayName.substring(0,10)+".." : p.displayName;
-                             textRenderer.draw(matrices, new LiteralText(name), x+30, ry+6, 0xFFE2E8F0);
+                             textRenderer.draw(matrices, TextHelper.literal(name), x+30, ry+6, 0xFFE2E8F0);
                          }
                      }
                      for(TextFieldWidget f : managerFields) f.render(matrices,mx,my,delta);
@@ -640,7 +636,7 @@ public class MainTradingScreen extends Screen {
                 matrices.push();
                 matrices.translate(wx, wy, 0);
                 matrices.scale(wmScale, wmScale, 1);
-                textRenderer.drawWithShadow(matrices, new LiteralText(wm), 0, 0, 0xFFAA00);
+                textRenderer.drawWithShadow(matrices, TextHelper.literal(wm), 0, 0, 0xFFAA00);
                 matrices.pop();
             }
             
@@ -675,7 +671,7 @@ public class MainTradingScreen extends Screen {
         int y = (this.height - h) / 2;
         
         // Price Field
-        popupPriceField = new TextFieldWidget(textRenderer, x + 20, y + 35, w - 40, 20, new LiteralText("Price"));
+        popupPriceField = new TextFieldWidget(textRenderer, x + 20, y + 35, w - 40, 20, TextHelper.literal("Price"));
         popupPriceField.setMaxLength(32);
         popupPriceField.setText(s.formatInput(p.pricePerItem));
         
@@ -683,9 +679,10 @@ public class MainTradingScreen extends Screen {
         String mTxt = p.isTotalPrice ? "Цена: Общая (Σ)" : "Цена: За шт ($)";
         CustomButton modeBtn = new CustomButton(x + 20, y + 65, w - 40, 20, mTxt, b -> {
             p.isTotalPrice = !p.isTotalPrice;
-            b.setMessage(new LiteralText(p.isTotalPrice ? "Цена: Общая (Σ)" : "Цена: За шт ($)"));
+            b.setMessage(TextHelper.literal(p.isTotalPrice ? "Цена: Общая (Σ)" : "Цена: За шт ($)"));
         }, CustomButton.Type.SECONDARY);
         popupButtons.add(modeBtn);
+
         
         // Save Button
         CustomButton saveBtn = new CustomButton(x + 50, y + 95, w - 100, 20, "Сохранить", b -> {

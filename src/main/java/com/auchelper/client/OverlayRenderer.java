@@ -1,14 +1,12 @@
 package com.auchelper.client;
 
 import com.auchelper.config.ItemPreset;
+import com.auchelper.util.TextHelper;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawableHelper;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.item.ItemStack;
-import net.minecraft.text.LiteralText;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.registry.Registry;
 
 public class OverlayRenderer extends DrawableHelper {
 
@@ -48,7 +46,7 @@ public class OverlayRenderer extends DrawableHelper {
                     matrices.push();
                     matrices.translate(curX + 2, curY + 2, 0);
                     matrices.scale(scale, scale, 1.0f);
-                    tr.draw(matrices, new LiteralText("Σ"), 0, 0, 0xFFFBBF24);
+                    tr.draw(matrices, TextHelper.literal("Σ"), 0, 0, 0xFFFBBF24);
                     matrices.pop();
                 }
                 
@@ -56,7 +54,7 @@ public class OverlayRenderer extends DrawableHelper {
                 matrices.push();
                 matrices.translate(curX + 22, curY + 12, 0);
                 matrices.scale(scale, scale, 1.0f);
-                tr.draw(matrices, new LiteralText(price), 0, 0, active ? 0xFFFFFFFF : 0xFFFBBF24);
+                tr.draw(matrices, TextHelper.literal(price), 0, 0, active ? 0xFFFFFFFF : 0xFFFBBF24);
                 matrices.pop();
             }
         }
