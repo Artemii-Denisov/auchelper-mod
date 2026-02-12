@@ -13,6 +13,7 @@ public class ItemPreset {
     public String itemId;
     public String displayName;
     public double pricePerItem;
+    public String priceInput; // Stores raw user input (e.g. "2m")
     // Мы не храним NBT целиком в JSON (слишком сложно для десериализации), 
     // но можем хранить хэш или ключевые теги. Для простоты пока храним ID.
     // В идеале: сериализовать NBT в строку.
@@ -29,6 +30,7 @@ public class ItemPreset {
         this.itemId = Registry.ITEM.getId(stack.getItem()).toString();
         this.displayName = stack.getName().getString();
         this.pricePerItem = price;
+        this.priceInput = (price % 1 == 0) ? String.format("%.0f", price) : String.valueOf(price);
         this.nbtString = stack.hasTag() ? stack.getTag().toString() : null;
         this.isTotalPrice = isTotalPrice;
     }

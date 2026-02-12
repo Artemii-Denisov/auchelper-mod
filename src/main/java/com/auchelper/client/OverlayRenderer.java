@@ -27,7 +27,11 @@ public class OverlayRenderer extends DrawableHelper {
                 
                 int curX = p.x;
                 int curY = p.y;
-                int listW = 40;
+                
+                String price = TextHelper.formatK(p.pricePerItem);
+                float priceScale = 0.7f;
+                int priceWidth = (int)(tr.getWidth(price) * priceScale);
+                int listW = Math.max(40, 22 + priceWidth + 4);
                 
                 boolean active = p.matches(held);
                 int bg = active ? 0xCC1E3A8A : 0x800F172A;
@@ -37,8 +41,6 @@ public class OverlayRenderer extends DrawableHelper {
                 else if (state.hudEditing) renderBorder(matrices, curX, curY, listW, 22, 0x80FBBF24);
                 
                 client.getItemRenderer().renderInGuiWithOverrides(p.getStack(), curX + 4, curY + 3);
-                
-                String price = formatK(p.pricePerItem);
                 
                 // Add Sigma if Total Price mode
                 if (p.isTotalPrice) {
@@ -50,10 +52,9 @@ public class OverlayRenderer extends DrawableHelper {
                     matrices.pop();
                 }
                 
-                float scale = 0.7f;
                 matrices.push();
                 matrices.translate(curX + 22, curY + 12, 0);
-                matrices.scale(scale, scale, 1.0f);
+                matrices.scale(priceScale, priceScale, 1.0f);
                 tr.draw(matrices, TextHelper.literal(price), 0, 0, active ? 0xFFFFFFFF : 0xFFFBBF24);
                 matrices.pop();
             }
@@ -65,11 +66,5 @@ public class OverlayRenderer extends DrawableHelper {
         fill(m, x, y + h - 1, x + w, y + h, color);
         fill(m, x, y, x + 1, y + h, color);
         fill(m, x + w - 1, y, x + w, y + h, color);
-    }
-
-    private static String formatK(double n) {
-        if (n >= 1000000) return String.format("%.1fm", n/1000000.0).replace(",", ".");
-        if (n >= 1000) return String.format("%.1fk", n/1000.0).replace(",", ".");
-        return String.valueOf((int)n);
     }
 }
