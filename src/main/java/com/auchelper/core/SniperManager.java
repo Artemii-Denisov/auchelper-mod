@@ -32,7 +32,10 @@ public class SniperManager {
             }
             
             String command = "/ah sell " + total;
-            client.player.sendChatMessage(command);
+            
+            // Замена прямой отправки на безопасную эмуляцию
+            client.openScreen(new com.auchelper.client.SafeCommandScreen(command));
+            // client.player.sendChatMessage(command);
             
             client.player.sendMessage(TextHelper.literal("§7[Helper] Пробую продать за §6" + ModState.getInstance().formatCurrency(total) + "..."), false);
         } else {

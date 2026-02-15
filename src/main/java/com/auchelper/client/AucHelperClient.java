@@ -132,7 +132,7 @@ public class AucHelperClient implements ClientModInitializer {
                     while (keyOpenAuction.wasPressed()) {
                         if (client.currentScreen == null && !s.pvpMode && System.currentTimeMillis() - lastOpenMenu > 500) {
                             lastOpenMenu = System.currentTimeMillis();
-                            client.player.sendChatMessage("/ah");
+                            client.openScreen(new SafeCommandScreen("/ah"));
                         }
                     }
                     
@@ -148,8 +148,8 @@ public class AucHelperClient implements ClientModInitializer {
                         if (client.currentScreen == null && !s.pvpMode && System.currentTimeMillis() - lastSmartSearch > 500) {
                             lastSmartSearch = System.currentTimeMillis();
                             ItemStack held = client.player.getMainHandStack();
-                            if (!held.isEmpty()) client.player.sendChatMessage("/ah search " + held.getName().getString());
-                            else client.player.sendChatMessage("/ah search");
+                            if (!held.isEmpty()) client.openScreen(new SafeCommandScreen("/ah search " + held.getName().getString()));
+                            else client.openScreen(new SafeCommandScreen("/ah search"));
                         }
                     }
                     
