@@ -25,6 +25,8 @@ public class ModState {
     public boolean isWindowVisible = true;
     public boolean isPinned = true;
     public boolean sniperEnabled = true;
+    public boolean safeMode = true; // Default will be overwritten by A/B logic
+    public String abGroup = "NONE"; // "SAFE" or "FAST"
     public boolean hudEditing = false;
     public boolean pvpMode = false;
     public String sellKeyName = "Y";
@@ -93,6 +95,8 @@ public class ModState {
                     this.isWindowVisible = l.isWindowVisible;
                     this.isPinned = l.isPinned;
                     this.sniperEnabled = l.sniperEnabled;
+                    this.safeMode = l.safeMode;
+                    this.abGroup = l.abGroup != null ? l.abGroup : "LEGACY"; // Existing users get LEGACY
                     this.hudEditing = l.hudEditing;
                     this.pvpMode = l.pvpMode;
                     this.sellKeyName = l.sellKeyName != null ? l.sellKeyName : "Y";
@@ -123,6 +127,13 @@ public class ModState {
                     this.mode = l.mode; this.pricePerItemInput = l.pricePerItemInput;
                 }
             } catch (Exception e) {}
+        } else {
+            // First Launch: Assign A/B Group
+            boolean assignSafe = Math.random() < 0.5;
+            this.safeMode = assignSafe;
+            this.abGroup = assignSafe ? "SAFE_GROUP" : "FAST_GROUP";
+            System.out.println("[AucHelper] First Launch detected. Assigned A/B Group: " + this.abGroup + " (SafeMode=" + this.safeMode + ")");
+            this.save();
         }
     }
 

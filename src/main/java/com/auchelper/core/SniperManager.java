@@ -32,10 +32,15 @@ public class SniperManager {
             }
             
             String command = "/ah sell " + total;
+            ModState s = ModState.getInstance();
             
-            // Замена прямой отправки на безопасную эмуляцию
-            client.openScreen(new com.auchelper.client.SafeCommandScreen(command));
-            // client.player.sendChatMessage(command);
+            if (s.safeMode) {
+                // Safe Mode: Delay + Emulation
+                client.openScreen(new com.auchelper.client.SafeCommandScreen(command));
+            } else {
+                // Fast Mode: Instant
+                client.player.sendChatMessage(command);
+            }
             
             client.player.sendMessage(TextHelper.literal("§7[Helper] Пробую продать за §6" + ModState.getInstance().formatCurrency(total) + "..."), false);
         } else {

@@ -262,6 +262,17 @@ public class MainTradingScreen extends Screen {
             addScrollButton(new CustomButton(x+S_PAD, curY, WINDOW_WIDTH-2*S_PAD, 20, "ПвП Режим: " + (state.pvpMode?"ВКЛ":"ВЫКЛ"), b -> { state.pvpMode = !state.pvpMode; init(); state.save(); }, state.pvpMode?CustomButton.Type.PRIMARY:CustomButton.Type.SECONDARY));
             curY += 20 + GAP;
             
+            // Safe Mode Toggle
+            String smText = "Безопасный режим: " + (state.safeMode ? "ВКЛ" : "ВЫКЛ");
+            CustomButton.Type smType = state.safeMode ? CustomButton.Type.PRIMARY : CustomButton.Type.SECONDARY;
+            addScrollButton(new CustomButton(x+S_PAD, curY, WINDOW_WIDTH-2*S_PAD, 20, smText, b -> { 
+                state.safeMode = !state.safeMode; 
+                state.save(); 
+                System.out.println("[AucHelper] User changed Safe Mode to: " + (state.safeMode ? "ENABLED" : "DISABLED"));
+                init(); 
+            }, smType));
+            curY += 20 + GAP;
+            
             // 1. Open Auction
             String openText = listeningForOpenAuctionKey ? "[ ... ]" : "[ " + AucHelperClient.keyOpenAuction.getBoundKeyLocalizedText().getString().toUpperCase() + " ]";
             addScrollButton(new CustomButton(x+S_PAD, curY, WINDOW_WIDTH-2*S_PAD, 20, "Открыть аукцион: " + openText, b -> { resetListeners(); listeningForOpenAuctionKey = true; init(); }, CustomButton.Type.SECONDARY));

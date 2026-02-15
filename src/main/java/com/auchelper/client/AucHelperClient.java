@@ -45,6 +45,8 @@ public class AucHelperClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         
+        System.out.println("[AucHelper] Starting... Safe Mode: " + (ModState.getInstance().safeMode ? "ENABLED" : "DISABLED"));
+        
         // Reset state on disconnect
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             hasJoinedWorld = false;
@@ -132,7 +134,8 @@ public class AucHelperClient implements ClientModInitializer {
                     while (keyOpenAuction.wasPressed()) {
                         if (client.currentScreen == null && !s.pvpMode && System.currentTimeMillis() - lastOpenMenu > 500) {
                             lastOpenMenu = System.currentTimeMillis();
-                            client.openScreen(new SafeCommandScreen("/ah"));
+                            if (s.safeMode) client.openScreen(new SafeCommandScreen("/ah"));
+                            else client.player.sendChatMessage("/ah");
                         }
                     }
                     
@@ -148,8 +151,9 @@ public class AucHelperClient implements ClientModInitializer {
                         if (client.currentScreen == null && !s.pvpMode && System.currentTimeMillis() - lastSmartSearch > 500) {
                             lastSmartSearch = System.currentTimeMillis();
                             ItemStack held = client.player.getMainHandStack();
-                            if (!held.isEmpty()) client.openScreen(new SafeCommandScreen("/ah search " + held.getName().getString()));
-                            else client.openScreen(new SafeCommandScreen("/ah search"));
+                            String cmd = !held.isEmpty() ? "/ah search " + held.getName().getString() : "/ah search";
+                            if (s.safeMode) client.openScreen(new SafeCommandScreen(cmd));
+                            else client.player.sendChatMessage(cmd);
                         }
                     }
                     
