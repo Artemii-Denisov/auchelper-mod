@@ -171,13 +171,17 @@ public class ModState {
 
     public double parseNumber(String s) {
         if (s == null || s.isEmpty()) return 0;
-        String v = s.toLowerCase().trim().replace(" ", "").replace(",", ".");
+        // Remove ALL whitespace (including NBSP \u00A0 and others)
+        String v = s.toLowerCase().trim().replaceAll("\\s+", "").replace("\u00A0", "").replace(",", ".");
         v = v.replace("к", "k").replace("м", "m");
         double mul = 1;
         if (v.endsWith("kk")) { mul = 1000000; v = v.substring(0, v.length()-2); }
         else if (v.endsWith("k")) { mul = 1000; v = v.substring(0, v.length()-1); }
         else if (v.endsWith("m")) { mul = 1000000; v = v.substring(0, v.length()-1); }
-        try { return Double.parseDouble(v) * mul; } catch (Exception e) { return 0; }
+        try { return Double.parseDouble(v) * mul; } catch (Exception e) { 
+            System.err.println("[AucHelper] Failed to parse number: '" + s + "' -> '" + v + "'");
+            return 0; 
+        }
     }
 
     public int parseInt(String s) { try { return Integer.parseInt(s.trim()); } catch (Exception e) { return 1; } }
