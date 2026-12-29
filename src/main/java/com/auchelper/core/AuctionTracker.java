@@ -5,6 +5,7 @@ import com.auchelper.client.MainTradingScreen;
 import com.auchelper.client.ModState;
 import com.auchelper.client.ToastManager;
 import com.auchelper.config.ItemPreset;
+import com.auchelper.util.TextHelper;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.component.DataComponentTypes;
@@ -12,6 +13,7 @@ import net.minecraft.component.type.LoreComponent;
 import net.minecraft.item.ItemStack;
 import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.slot.Slot;
+import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
 
 import java.util.ArrayDeque;
@@ -52,12 +54,16 @@ public class AuctionTracker {
     private ScanState scanState = ScanState.IDLE;
     private ItemPreset currentTarget = null;
     private long stateTimestamp = 0;
+    private long firstNonEmptySlotTime = 0;
     private long nextDelayMs = 0;
     private int totalRequested = 0;
     private int updatedCount = 0;
     private boolean reopenMenuAfterScan = true;
+    private boolean forceApplyPrice = false;
+    private ItemPreset lastQuickAddPreset = null;
 
     private long lastPassiveScanMs = 0;
+    private String lastDingPageSignature = "";
 
     public static AuctionTracker getInstance() {
         return INSTANCE;
@@ -83,6 +89,8 @@ public class AuctionTracker {
         totalRequested = 1;
         updatedCount = 0;
         reopenMenuAfterScan = true;
+        forceApplyPrice = false;
+        lastQuickAddPreset = null;
         startNextFromQueue(0);
     }
 
@@ -94,7 +102,75 @@ public class AuctionTracker {
         totalRequested = presets.size();
         updatedCount = 0;
         reopenMenuAfterScan = true;
+        forceApplyPrice = false;
+        lastQuickAddPreset = null;
         startNextFromQueue(0);
+    }
+
+    public void addFromMiddleClick(HandledScreen<?> screen, Slot slot) {
+        if (screen == null || slot == null || !slot.hasStack()) return;
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player == null) return;
+
+        ItemStack stack = slot.getStack();
+        ModState state = ModState.getInstance();
+
+        boolean onAuction = isAuctionScreen(screen)
+                && slot.id >= 0
+                && slot.id < getAuctionSlotLimit(screen.getScreenHandler());
+        LotPrice lotPrice = onAuction ? parseLotPrice(stack) : null;
+
+        ItemPreset existing = findAuctionPreset(state, stack);
+
+        // Case 1: Clicked an auction lot that already has a price in its lore
+        if (onAuction && lotPrice != null) {
+            double unit = Math.round(lotPrice.unitPrice());
+            double total = Math.round(lotPrice.totalPrice());
+            ItemPreset target;
+            if (existing != null) {
+                target = existing;
+            } else {
+                target = new ItemPreset(stack, unit, false);
+                state.itemDatabase.add(target);
+            }
+            double rawApplied = target.isTotalPrice ? total : unit;
+            double applied = Math.max(1, Math.round(rawApplied) - 1);
+            target.pricePerItem = applied;
+            target.priceInput = state.formatInput(applied);
+            target.lastAuctionMinPerItem = unit;
+            target.lastAuctionMinTotal = total;
+            target.lastAuctionUpdateTime = System.currentTimeMillis();
+            state.save();
+
+            String suffix = target.isTotalPrice ? "¤ (общ)" : "¤/шт";
+            String formatted = state.formatCurrency(Math.round(applied));
+            ToastManager.getInstance().show("Добавлено: " + target.displayName + " (" + formatted + suffix + ")", 0xFF166534);
+            client.player.sendMessage(TextHelper.literal("§a[AucHelper] В базе с /ah: §f" + target.displayName + " §6(" + formatted + suffix + ")"), false);
+            return;
+        }
+
+        // Case 2: Clicked an item in inventory/chest -> add to DB and look up price on /ah
+        ItemPreset target;
+        if (existing != null) {
+            target = existing;
+        } else {
+            target = new ItemPreset(stack, 0, false);
+            state.itemDatabase.add(target);
+        }
+        state.save();
+
+        ToastManager.getInstance().show("Ищу цену на /ah: " + target.displayName + "...", 0xFF1E3A8A);
+        client.player.closeHandledScreen();
+
+        stopScan(false);
+        scanQueue.clear();
+        scanQueue.add(target);
+        totalRequested = 1;
+        updatedCount = 0;
+        reopenMenuAfterScan = false;
+        forceApplyPrice = true;
+        lastQuickAddPreset = target;
+        startNextFromQueue(150);
     }
 
     public void stopScan(boolean notify) {
@@ -121,7 +197,28 @@ public class AuctionTracker {
         scanState = ScanState.IDLE;
         currentTarget = null;
         MinecraftClient client = MinecraftClient.getInstance();
-        ModState.getInstance().save();
+        ModState state = ModState.getInstance();
+        state.save();
+
+        if (forceApplyPrice && lastQuickAddPreset != null) {
+            ItemPreset p = lastQuickAddPreset;
+            if (updatedCount > 0 && p.pricePerItem > 0) {
+                String suffix = p.isTotalPrice ? "¤ (общ)" : "¤/шт";
+                String formatted = state.formatCurrency(Math.round(p.pricePerItem));
+                ToastManager.getInstance().show("В базе: " + p.displayName + " (" + formatted + suffix + ")", 0xFF166534);
+                if (client.player != null) {
+                    client.player.sendMessage(TextHelper.literal("§a[AucHelper] Добавлено в базу: §f" + p.displayName + " §6(" + formatted + suffix + ")"), false);
+                }
+            } else {
+                ToastManager.getInstance().show("В базе: " + p.displayName + " (на /ah не найдено)", 0xFF991B1B);
+                if (client.player != null) {
+                    client.player.sendMessage(TextHelper.literal("§e[AucHelper] Добавлено в базу: §f" + p.displayName + " §7(лоты на /ah не найдены)"), false);
+                }
+            }
+            forceApplyPrice = false;
+            lastQuickAddPreset = null;
+            return;
+        }
 
         if (totalRequested == 1) {
             ToastManager.getInstance().show(
@@ -166,19 +263,29 @@ public class AuctionTracker {
                     if (client.currentScreen instanceof HandledScreen<?> screen && isAuctionScreen(screen)) {
                         scanState = ScanState.SETTLING_SLOTS;
                         stateTimestamp = now;
-                    } else if (now - stateTimestamp > 3500) {
-                        // Timeout — move on to next item
-                        startNextFromQueue(1400 + random.nextInt(500));
+                        firstNonEmptySlotTime = 0;
+                    } else if (now - stateTimestamp > 4000) {
+                        System.out.println("[AucHelper][Scan] Timeout waiting for /ah screen for '" + currentTarget.displayName + "'");
+                        startNextFromQueue(1600 + random.nextInt(500));
                     }
                 }
                 case SETTLING_SLOTS -> {
                     if (!(client.currentScreen instanceof HandledScreen<?> screen) || !isAuctionScreen(screen)) {
-                        // Screen closed externally
-                        startNextFromQueue(1400 + random.nextInt(500));
+                        System.out.println("[AucHelper][Scan] Screen closed early for '" + currentTarget.displayName + "'");
+                        startNextFromQueue(1600 + random.nextInt(500));
                         return;
                     }
-                    // Wait ~450ms for all slot packets to arrive
-                    if (now - stateTimestamp >= 450) {
+
+                    boolean hasItems = hasAnyAuctionLot(screen);
+                    if (hasItems && firstNonEmptySlotTime == 0) {
+                        firstNonEmptySlotTime = now;
+                    }
+
+                    // Once items arrive, wait 300ms for remaining slot packets; if still empty, wait up to 1600ms
+                    boolean ready = (firstNonEmptySlotTime > 0 && now - firstNonEmptySlotTime >= 300)
+                            || (now - stateTimestamp >= 1600);
+
+                    if (ready) {
                         boolean found = scanScreenForTarget(screen, currentTarget);
                         if (found) updatedCount++;
 
@@ -187,8 +294,8 @@ public class AuctionTracker {
                         }
 
                         if (!scanQueue.isEmpty()) {
-                            // Safe delay between /ah search commands (1.6 - 2.1s)
-                            startNextFromQueue(1600 + random.nextInt(500));
+                            // Safe delay between /ah search commands (1.8 - 2.3s)
+                            startNextFromQueue(1800 + random.nextInt(500));
                         } else {
                             finishScan();
                         }
@@ -203,8 +310,10 @@ public class AuctionTracker {
         if (client.currentScreen instanceof HandledScreen<?> screen && isAuctionScreen(screen)) {
             if (now - lastPassiveScanMs >= 400) {
                 lastPassiveScanMs = now;
-                passiveScanScreen(screen);
+                passiveScanScreen(client, screen);
             }
+        } else {
+            lastDingPageSignature = "";
         }
     }
 
@@ -213,22 +322,42 @@ public class AuctionTracker {
         return name.replaceAll("§.", "").trim();
     }
 
+    private boolean hasAnyAuctionLot(HandledScreen<?> screen) {
+        ScreenHandler handler = screen.getScreenHandler();
+        int limit = getAuctionSlotLimit(handler);
+        for (int i = 0; i < limit; i++) {
+            if (!handler.slots.get(i).getStack().isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private boolean scanScreenForTarget(HandledScreen<?> screen, ItemPreset target) {
         ScreenHandler handler = screen.getScreenHandler();
         int limit = getAuctionSlotLimit(handler);
 
         double minUnit = Double.MAX_VALUE;
         double minTotal = Double.MAX_VALUE;
-        boolean found = false;
+        int nonEmpty = 0;
+        int matched = 0;
+        int priced = 0;
+        String firstSample = null;
 
         for (int i = 0; i < limit; i++) {
             Slot slot = handler.slots.get(i);
             ItemStack stack = slot.getStack();
             if (stack.isEmpty()) continue;
-            if (!target.matches(stack)) continue;
+            nonEmpty++;
+            if (firstSample == null) {
+                firstSample = stack.getItem().toString() + " (" + stack.getName().getString() + ")";
+            }
+            if (!target.matchesAuctionLot(stack)) continue;
+            matched++;
 
             LotPrice price = parseLotPrice(stack);
             if (price == null) continue;
+            priced++;
 
             if (price.unitPrice() > 0 && price.unitPrice() < minUnit) {
                 minUnit = price.unitPrice();
@@ -236,8 +365,13 @@ public class AuctionTracker {
             if (price.totalPrice() > 0 && price.totalPrice() < minTotal) {
                 minTotal = price.totalPrice();
             }
-            found = true;
         }
+
+        boolean found = priced > 0;
+        System.out.println("[AucHelper][Scan] Target='" + target.displayName + "' (" + target.itemId
+                + ") | limit=" + limit + " nonEmpty=" + nonEmpty + " matched=" + matched + " priced=" + priced
+                + " | minUnit=" + (minUnit < Double.MAX_VALUE ? minUnit : -1)
+                + (found ? "" : " | firstSlot=" + firstSample));
 
         if (found) {
             ModState state = ModState.getInstance();
@@ -245,11 +379,12 @@ public class AuctionTracker {
             target.lastAuctionMinTotal = minTotal < Double.MAX_VALUE ? minTotal : -1;
             target.lastAuctionUpdateTime = System.currentTimeMillis();
 
-            if (state.autoApplyMinPrice) {
+            if (state.autoApplyMinPrice || forceApplyPrice) {
                 double newPrice = target.getDisplayedAuctionMin();
                 if (newPrice > 0) {
-                    target.pricePerItem = newPrice;
-                    target.priceInput = state.formatInput(newPrice);
+                    double applied = forceApplyPrice ? Math.max(1, Math.round(newPrice) - 1) : newPrice;
+                    target.pricePerItem = applied;
+                    target.priceInput = state.formatInput(applied);
                 }
             }
             state.save();
@@ -257,7 +392,7 @@ public class AuctionTracker {
         return found;
     }
 
-    private void passiveScanScreen(HandledScreen<?> screen) {
+    private void passiveScanScreen(MinecraftClient client, HandledScreen<?> screen) {
         ModState state = ModState.getInstance();
         if (state.itemDatabase.isEmpty()) return;
 
@@ -265,21 +400,39 @@ public class AuctionTracker {
         int limit = getAuctionSlotLimit(handler);
 
         Map<ItemPreset, double[]> pageMins = new HashMap<>();
+        int profitableCount = 0;
+        String firstProfitKey = "";
 
         for (int i = 0; i < limit; i++) {
             Slot slot = handler.slots.get(i);
             ItemStack stack = slot.getStack();
             if (stack.isEmpty()) continue;
 
-            ItemPreset preset = state.getMatchingPreset(stack);
+            ItemPreset preset = findAuctionPreset(state, stack);
             if (preset == null) continue;
 
             LotPrice price = parseLotPrice(stack);
             if (price == null) continue;
 
+            double actual = preset.isTotalPrice ? price.totalPrice() : price.unitPrice();
+            if (preset.pricePerItem > 0 && actual < preset.pricePerItem) {
+                profitableCount++;
+                if (firstProfitKey.isEmpty()) {
+                    firstProfitKey = i + ":" + Math.round(actual);
+                }
+            }
+
             double[] cur = pageMins.computeIfAbsent(preset, k -> new double[]{Double.MAX_VALUE, Double.MAX_VALUE});
             if (price.unitPrice() > 0 && price.unitPrice() < cur[0]) cur[0] = price.unitPrice();
             if (price.totalPrice() > 0 && price.totalPrice() < cur[1]) cur[1] = price.totalPrice();
+        }
+
+        if (profitableCount > 0 && state.auctionSoundEnabled && !state.pvpMode && client.player != null) {
+            String sig = screen.getTitle().getString() + "|" + profitableCount + "|" + firstProfitKey;
+            if (!sig.equals(lastDingPageSignature)) {
+                lastDingPageSignature = sig;
+                client.player.playSound(SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP, 0.6f, 1.35f);
+            }
         }
 
         if (pageMins.isEmpty()) return;
@@ -415,14 +568,21 @@ public class AuctionTracker {
         LotPrice lotPrice = parseLotPrice(stack);
         if (lotPrice == null) return null;
 
-        ItemPreset preset = state.getMatchingPreset(stack);
+        ItemPreset preset = findAuctionPreset(state, stack);
         if (preset == null || preset.pricePerItem <= 0) return null;
 
         double actual = preset.isTotalPrice ? lotPrice.totalPrice() : lotPrice.unitPrice();
         double diffPercent = ((actual - preset.pricePerItem) / preset.pricePerItem) * 100.0;
-        boolean isGoodDeal = actual <= preset.pricePerItem;
+        boolean isGoodDeal = actual < preset.pricePerItem;
 
         return new LotEvaluation(preset, lotPrice, isGoodDeal, diffPercent);
+    }
+
+    private static ItemPreset findAuctionPreset(ModState state, ItemStack stack) {
+        for (ItemPreset p : state.itemDatabase) {
+            if (p.matchesAuctionLot(stack)) return p;
+        }
+        return null;
     }
 
     public static String formatAge(long timestampMs) {

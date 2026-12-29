@@ -1,5 +1,6 @@
 package com.auchelper.client;
 
+import com.auchelper.config.CustomBind;
 import com.auchelper.config.ItemPreset;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -31,7 +32,18 @@ public class ModState {
     public boolean pvpMode = false;
     public boolean auctionHighlightEnabled = true;
     public boolean autoApplyMinPrice = false; // false = Только показ, true = Сразу в ценник
+    public boolean favoritesOnly = false;
+    public boolean sellFullMode = false; // true -> "/ah sell <price> full"
+    public boolean auctionSoundEnabled = true;
+    public boolean inventoryButtonsEnabled = true;
+    public boolean hasCustomInvMenuPos = false;
+    public int invMenuOffsetX = 0;
+    public int invMenuOffsetY = -22;
+    public float hudScale = 1.0f;
+    public float invButtonScale = 1.0f;
+    public int sortMode = 0; // 0: Default, 1: Favorites first, 2: Name A-Z, 3: Price desc, 4: Price asc
     public boolean auctionSettingsInitialized = true;
+    public boolean v3SettingsInitialized = true;
     public String sellKeyName = "Y";
     public int sellKeyCode = 89; // GLFW_KEY_Y
     
@@ -63,6 +75,8 @@ public class ModState {
     public int lastActiveTab = 0;
 
     public List<ItemPreset> itemDatabase = new ArrayList<>();
+    public List<CustomBind> customBinds = new ArrayList<>();
+    public boolean customBindsInitialized = false;
     
     public CalculationMode mode = CalculationMode.PER_ITEM;
     public String pricePerItemInput = "";
@@ -105,11 +119,30 @@ public class ModState {
                     if (l.auctionSettingsInitialized) {
                         this.auctionHighlightEnabled = l.auctionHighlightEnabled;
                         this.autoApplyMinPrice = l.autoApplyMinPrice;
+                        this.favoritesOnly = l.favoritesOnly;
                     } else {
                         this.auctionHighlightEnabled = true;
                         this.autoApplyMinPrice = false;
+                        this.favoritesOnly = false;
                     }
                     this.auctionSettingsInitialized = true;
+                    if (l.v3SettingsInitialized) {
+                        this.sellFullMode = l.sellFullMode;
+                        this.auctionSoundEnabled = l.auctionSoundEnabled;
+                        this.inventoryButtonsEnabled = l.inventoryButtonsEnabled;
+                        this.hasCustomInvMenuPos = l.hasCustomInvMenuPos;
+                        this.invMenuOffsetX = l.invMenuOffsetX;
+                        this.invMenuOffsetY = l.invMenuOffsetY;
+                        this.hudScale = l.hudScale > 0.2f ? l.hudScale : 1.0f;
+                        this.invButtonScale = l.invButtonScale > 0.2f ? l.invButtonScale : 1.0f;
+                        this.sortMode = l.sortMode;
+                    } else {
+                        this.sellFullMode = false;
+                        this.auctionSoundEnabled = true;
+                        this.inventoryButtonsEnabled = true;
+                        this.sortMode = 0;
+                    }
+                    this.v3SettingsInitialized = true;
                     this.sellKeyName = l.sellKeyName != null ? l.sellKeyName : "Y";
                     this.sellKeyCode = l.sellKeyCode != 0 ? l.sellKeyCode : 89;
                     this.searchKeyName = l.searchKeyName != null ? l.searchKeyName : "H";
@@ -135,6 +168,13 @@ public class ModState {
                     this.toggleKeyCode = l.toggleKeyCode != 0 ? l.toggleKeyCode : 342;
                     this.lastActiveTab = l.lastActiveTab;
                     if (l.itemDatabase != null) this.itemDatabase = l.itemDatabase;
+                    if (l.customBinds != null) this.customBinds = l.customBinds;
+                    this.customBindsInitialized = l.customBindsInitialized;
+                    if (!this.customBindsInitialized && this.customBinds.isEmpty()) {
+                        this.customBinds.add(new CustomBind("/ah", "/ah", "minecraft:emerald", true, false));
+                        this.customBindsInitialized = true;
+                        this.save();
+                    }
                     this.mode = l.mode; this.pricePerItemInput = l.pricePerItemInput;
                     if (deduplicateDatabase()) {
                         this.save();
@@ -146,6 +186,8 @@ public class ModState {
             boolean assignSafe = Math.random() < 0.5;
             this.safeMode = assignSafe;
             this.abGroup = assignSafe ? "SAFE_GROUP" : "FAST_GROUP";
+            this.customBinds.add(new CustomBind("/ah", "/ah", "minecraft:emerald", true, false));
+            this.customBindsInitialized = true;
             System.out.println("[AucHelper] First Launch detected. Assigned A/B Group: " + this.abGroup + " (SafeMode=" + this.safeMode + ")");
             this.save();
         }
@@ -199,8 +241,17 @@ public class ModState {
     }
 
     public int parseInt(String s) { try { return Integer.parseInt(s.trim()); } catch (Exception e) { return 1; } }
+    public String formatSellCommand(long price) { return "/ah sell " + price + (sellFullMode ? " full" : ""); }
     public void copyToClipboard(String t) { MinecraftClient.getInstance().keyboard.setClipboard(t); }
-    public ItemPreset getMatchingPreset(ItemStack stack) { return itemDatabase.stream().filter(p -> p.matches(stack)).findFirst().orElse(null); }
+    public ItemPreset getMatchingPreset(ItemStack stack) {
+        for (ItemPreset p : itemDatabase) {
+            if (p.matches(stack)) return p;
+        }
+        for (ItemPreset p : itemDatabase) {
+            if (p.matchesAuctionLot(stack)) return p;
+        }
+        return null;
+    }
 
     public boolean deduplicateDatabase() {
         boolean changed = false;
@@ -216,6 +267,9 @@ public class ModState {
                     p.isVisible = true;
                     p.x = prev.x;
                     p.y = prev.y;
+                }
+                if (prev.isFavorite) {
+                    p.isFavorite = true;
                 }
                 unique.put(key, p);
                 changed = true;

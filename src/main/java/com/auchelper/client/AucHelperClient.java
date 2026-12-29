@@ -1,5 +1,6 @@
 package com.auchelper.client;
 
+import com.auchelper.config.CustomBind;
 import com.auchelper.core.AuctionTracker;
 import com.auchelper.core.SniperManager;
 import com.auchelper.util.TextHelper;
@@ -68,6 +69,17 @@ public class AucHelperClient implements ClientModInitializer {
         }
     }
 
+    public static void executeBindCommand(MinecraftClient client, String command) {
+        if (client == null || client.player == null || command == null || command.trim().isEmpty()) return;
+        String cmd = command.trim();
+        if (ModState.getInstance().safeMode) {
+            client.setScreen(new SafeCommandScreen(cmd));
+        } else {
+            if (client.currentScreen != null) client.setScreen(null);
+            sendCommand(client, cmd);
+        }
+    }
+
     @Override
     public void onInitializeClient() {
 
@@ -93,11 +105,16 @@ public class AucHelperClient implements ClientModInitializer {
             String baseFormatted = state.formatCurrency(Math.round(eval.preset().pricePerItem));
             String unitSuffix = eval.preset().isTotalPrice ? "¤ (общ)" : "¤/шт";
             long pct = Math.round(eval.diffPercent());
-            String pctStr = (pct > 0 ? "+" : "") + pct + "%";
-            String colorCode = eval.isGoodDeal() ? "§a" : "§c";
-            String tag = eval.isGoodDeal() ? "Выгодно " : "";
+            String statusPart;
+            if (eval.isGoodDeal()) {
+                statusPart = "§a(Выгодно " + (pct < 0 ? pct + "%" : "<1%") + ")";
+            } else if (pct == 0) {
+                statusPart = "§7(= базе)";
+            } else {
+                statusPart = "§c(+" + pct + "%)";
+            }
 
-            lines.add(TextHelper.literal("§7[AucHelper] База: §e" + baseFormatted + unitSuffix + " " + colorCode + "(" + tag + pctStr + ")"));
+            lines.add(TextHelper.literal("§7[AucHelper] База: §e" + baseFormatted + unitSuffix + " " + statusPart));
         });
 
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
@@ -217,6 +234,27 @@ public class AucHelperClient implements ClientModInitializer {
             while (keyAutoSell.wasPressed()) {
                 if (client.currentScreen == null && !s.pvpMode && s.sniperEnabled) {
                     SniperManager.trySellHeldItem();
+                }
+            }
+
+            // 6. Custom Command Binds (Hotkeys) - BLOCKED IN PVP
+            if (!s.pvpMode && !s.customBinds.isEmpty()) {
+                long now = System.currentTimeMillis();
+                long winHandle = client.getWindow().getHandle();
+                for (CustomBind bind : s.customBinds) {
+                    if (bind.keyCode == -1) continue;
+                    boolean down = bind.isMouseKey
+                            ? GLFW.glfwGetMouseButton(winHandle, bind.keyCode) == GLFW.GLFW_PRESS
+                            : InputUtil.isKeyPressed(client.getWindow(), bind.keyCode);
+                    if (down && !bind.wasPressed) {
+                        bind.wasPressed = true;
+                        if (client.currentScreen == null && now - bind.lastTriggered > 400) {
+                            bind.lastTriggered = now;
+                            executeBindCommand(client, bind.command);
+                        }
+                    } else if (!down) {
+                        bind.wasPressed = false;
+                    }
                 }
             }
 

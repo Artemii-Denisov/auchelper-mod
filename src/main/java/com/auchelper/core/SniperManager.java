@@ -7,6 +7,7 @@ import com.auchelper.config.ItemPreset;
 import com.auchelper.util.TextHelper;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.item.ItemStack;
+import net.minecraft.registry.Registries;
 
 import java.util.Optional;
 
@@ -18,7 +19,8 @@ public class SniperManager {
         ItemStack held = client.player.getMainHandStack();
         if (held.isEmpty()) return;
 
-        Optional<ItemPreset> preset = ModState.getInstance().itemDatabase.stream().filter(p -> p.matches(held)).findFirst();
+        ItemPreset matched = ModState.getInstance().getMatchingPreset(held);
+        Optional<ItemPreset> preset = Optional.ofNullable(matched);
 
         if (preset.isPresent()) {
             ItemPreset p = preset.get();
@@ -32,8 +34,8 @@ public class SniperManager {
                 total = Math.round(p.pricePerItem * held.getCount());
             }
 
-            String command = "/ah sell " + total;
             ModState s = ModState.getInstance();
+            String command = s.formatSellCommand(total);
 
             if (s.safeMode) {
                 // Safe Mode: Delay + Emulation
@@ -43,8 +45,12 @@ public class SniperManager {
                 AucHelperClient.sendCommand(client, command);
             }
 
-            client.player.sendMessage(TextHelper.literal("§7[Helper] Пробую продать за §6" + ModState.getInstance().formatCurrency(total) + "..."), false);
+            String fullTag = s.sellFullMode ? " [FULL]" : "";
+            client.player.sendMessage(TextHelper.literal("§7[Helper] Пробую продать за §6" + s.formatCurrency(total) + fullTag + "..."), false);
         } else {
+            System.out.println("[AucHelper][Sell] Not in DB: id=" + Registries.ITEM.getId(held.getItem())
+                    + " name='" + held.getName().getString()
+                    + "' changes=" + ItemPreset.extractNormalizedChanges(held));
             client.player.sendMessage(TextHelper.literal("§c[Helper] Нет в базе!"), false);
         }
     }
@@ -64,7 +70,7 @@ public class SniperManager {
 
         ItemPreset newPreset = new ItemPreset(held, price, isTotalPrice);
         ModState state = ModState.getInstance();
-        state.itemDatabase.removeIf(p -> p.matches(held));
+        state.itemDatabase.removeIf(p -> p.matches(held) || p.matchesAuctionLot(held));
         state.itemDatabase.add(newPreset);
         state.save();
 

@@ -1,5 +1,6 @@
 package com.auchelper.client;
 
+import com.auchelper.config.CustomBind;
 import com.auchelper.config.ItemPreset;
 import com.auchelper.core.AuctionTracker;
 import com.auchelper.core.SniperManager;
@@ -14,17 +15,19 @@ import net.minecraft.client.input.KeyInput;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.item.ItemStack;
+import net.minecraft.registry.Registries;
 import net.minecraft.util.math.MathHelper;
 import org.joml.Matrix3x2fStack;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
 
 public class MainTradingScreen extends Screen {
 
-    private final int WINDOW_WIDTH = 280;
+    private final int WINDOW_WIDTH = 300;
     private static final int DB_ITEM_H = 28;
     private int activeTab = 0; // 0: Calc, 1: Base, 2: Settings
 
@@ -50,12 +53,21 @@ public class MainTradingScreen extends Screen {
     private boolean isDraggingWidget = false;
     private boolean isScrolling = false;
     private ItemPreset draggedPreset = null;
+    private CustomBind draggedBind = null;
     private double dragX, dragY;
 
-    // Popup Edit State
+    // Popup Edit State (ItemPreset)
     private ItemPreset editingPreset = null;
     private TextFieldWidget popupPriceField;
     private final List<CustomButton> popupButtons = new ArrayList<>();
+
+    // Popup Edit State (CustomBind)
+    private CustomBind editingBind = null;
+    private boolean isNewBind = false;
+    private TextFieldWidget bindLabelField, bindCmdField;
+    private final List<CustomButton> bindPopupButtons = new ArrayList<>();
+    private CustomButton bindKeyButton = null;
+    private boolean listeningForCustomBindKey = false;
 
     private float scrollAmount = 0;
     private int settingsContentHeight = 0;
@@ -70,6 +82,7 @@ public class MainTradingScreen extends Screen {
         if (isDraggingWidget) {
             isDraggingWidget = false;
             draggedPreset = null;
+            draggedBind = null;
             ModState.getInstance().save();
         }
         if (isEditMode) {
@@ -106,6 +119,7 @@ public class MainTradingScreen extends Screen {
         addButtonWidget(new CustomButton(x, tabY, tabW, tabH, "🧮", b -> { activeTab = 0; scrollAmount = 0; state.lastActiveTab = 0; state.save(); init(); }, activeTab == 0 ? CustomButton.Type.PRIMARY : CustomButton.Type.SECONDARY));
         addButtonWidget(new CustomButton(x + tabW + 4, tabY, tabW, tabH, "📋", b -> { activeTab = 1; scrollAmount = 0; state.lastActiveTab = 1; state.save(); init(); }, activeTab == 1 ? CustomButton.Type.PRIMARY : CustomButton.Type.SECONDARY));
         addButtonWidget(new CustomButton(x + (tabW + 4) * 2, tabY, tabW, tabH, "⚙", b -> { activeTab = 2; scrollAmount = 0; state.lastActiveTab = 2; state.save(); init(); }, activeTab == 2 ? CustomButton.Type.PRIMARY : CustomButton.Type.SECONDARY));
+        addButtonWidget(new CustomButton(x + (tabW + 4) * 3, tabY, tabW, tabH, "⚡", b -> { activeTab = 3; scrollAmount = 0; state.lastActiveTab = 3; state.save(); init(); }, activeTab == 3 ? CustomButton.Type.PRIMARY : CustomButton.Type.SECONDARY));
 
         // Close Button
         addButtonWidget(new CustomButton(x + WINDOW_WIDTH - 24, tabY, 24, 24, "✖", b -> client.setScreen(null), CustomButton.Type.SECONDARY));
@@ -185,20 +199,34 @@ public class MainTradingScreen extends Screen {
             addButtonWidget(new CustomButton(rowX + btnS + GAP + adjW + GAP + 24 + GAP, contentY, btnS, 20, "+", b -> { state.applyAdjustment(1); init(); }, CustomButton.Type.SECONDARY));
 
             int footerY = y + winHeight - 24 - 25;
-            int bw = (WINDOW_WIDTH - 2 * 20 - GAP) / 2;
+            int fullW = 42;
+            int bw = (WINDOW_WIDTH - 2 * 20 - fullW - 2 * GAP) / 2;
             addButtonWidget(new CustomButton(x + 20, footerY, bw, 24, "Копия", b -> state.copyToClipboard(String.valueOf(state.getSellPrice())), CustomButton.Type.SECONDARY));
 
-            addButtonWidget(new CustomButton(x + 20 + bw + GAP, footerY, bw, 24, "Продать", b -> {
+            CustomButton fullBtn = new CustomButton(x + 20 + bw + GAP, footerY, fullW, 24, "FULL", b -> {
+                state.sellFullMode = !state.sellFullMode;
+                state.save();
+                ToastManager.getInstance().show(
+                    state.sellFullMode ? "Продажа: /ah sell ... full" : "Продажа: обычный режим",
+                    0xFF1E293B
+                );
+                init();
+            }, state.sellFullMode ? CustomButton.Type.PRIMARY : CustomButton.Type.SECONDARY);
+            if (state.sellFullMode) fullBtn.setCustomTextColor(0xFFFFFFFF);
+            addButtonWidget(fullBtn);
+
+            addButtonWidget(new CustomButton(x + 20 + bw + GAP + fullW + GAP, footerY, bw, 24, "Продать", b -> {
                 long p = state.getSellPrice();
                 if (p > 0 && client.player != null) {
-                    AucHelperClient.sendCommand(client, "/ah sell " + p);
-                    ToastManager.getInstance().show("Helper: Команда отправлена (" + p + ")", 0xFF1E293B);
+                    String cmd = state.formatSellCommand(p);
+                    AucHelperClient.sendCommand(client, cmd);
+                    ToastManager.getInstance().show("Helper: " + cmd, 0xFF1E293B);
                 }
             }, CustomButton.Type.PRIMARY));
 
         } else if (activeTab == 1) {
-            // Database Tab Header: [Search (152)] [↻ Все / Стоп (44)] [Показ / В цену (56)]
-            int searchW = 152;
+            // Database Tab Header: [Search (116)] [Sort (34)] [★ (18)] [↻ Все / ↻ ★ / Стоп (46)] [Показ / В цену (50)]
+            int searchW = 116;
             if (oldSearch != null) {
                 searchField = oldSearch;
                 searchField.setX(x + 10);
@@ -213,23 +241,41 @@ public class MainTradingScreen extends Screen {
                 setFocused(searchField);
             }
 
-            List<ItemPreset> filtered = state.itemDatabase.stream()
-                .filter(p -> state.searchQuery.isEmpty() || p.displayName.toLowerCase().contains(state.searchQuery.toLowerCase()))
-                .collect(Collectors.toList());
+            CustomButton sortBtn = new CustomButton(x + 130, contentY, 34, 20, getSortLabel(state.sortMode), b -> {
+                state.sortMode = (state.sortMode + 1) % 5;
+                state.save();
+                ToastManager.getInstance().show("Сортировка: " + getSortToastName(state.sortMode), 0xFF1E293B);
+                init();
+            }, state.sortMode == 0 ? CustomButton.Type.SECONDARY : CustomButton.Type.PRIMARY);
+            addButtonWidget(sortBtn);
+
+            CustomButton favFilterBtn = new CustomButton(x + 168, contentY, 18, 20, state.favoritesOnly ? "★" : "☆", b -> {
+                state.favoritesOnly = !state.favoritesOnly;
+                scrollAmount = 0;
+                state.save();
+                init();
+            }, state.favoritesOnly ? CustomButton.Type.PRIMARY : CustomButton.Type.SECONDARY);
+            favFilterBtn.setCustomTextColor(state.favoritesOnly ? 0xFFFBBF24 : 0xFFCBD5E1);
+            addButtonWidget(favFilterBtn);
+
+            List<ItemPreset> filtered = getFilteredPresets(state);
 
             boolean scanning = AuctionTracker.getInstance().isScanning();
-            CustomButton refreshAllBtn = new CustomButton(x + 166, contentY, 44, 20, scanning ? "Стоп" : "↻ Все", b -> {
+            String refreshLabel = scanning ? "Стоп" : (state.favoritesOnly ? "↻ ★" : "↻ Все");
+            CustomButton refreshAllBtn = new CustomButton(x + 190, contentY, 46, 20, refreshLabel, b -> {
                 if (AuctionTracker.getInstance().isScanning()) {
                     AuctionTracker.getInstance().stopScan(true);
                     init();
                 } else if (!filtered.isEmpty()) {
                     AuctionTracker.getInstance().refreshAll(filtered);
+                } else if (state.favoritesOnly) {
+                    ToastManager.getInstance().show("Нет избранных товаров (нажмите ☆)", 0xFF991B1B);
                 }
             }, scanning ? CustomButton.Type.PRIMARY : CustomButton.Type.SECONDARY);
             if (scanning) refreshAllBtn.setCustomColor(0xFFDC2626);
             addButtonWidget(refreshAllBtn);
 
-            CustomButton autoModeBtn = new CustomButton(x + 214, contentY, 56, 20, state.autoApplyMinPrice ? "В цену" : "Показ", b -> {
+            CustomButton autoModeBtn = new CustomButton(x + 240, contentY, 50, 20, state.autoApplyMinPrice ? "В цену" : "Показ", b -> {
                 state.autoApplyMinPrice = !state.autoApplyMinPrice;
                 state.save();
                 ToastManager.getInstance().show(
@@ -257,10 +303,11 @@ public class MainTradingScreen extends Screen {
                 int rowY = startY + i * DB_ITEM_H;
 
                 if (rowY >= listY - DB_ITEM_H && rowY < listY + listH) {
-                    // Layout: [Icon + Name/AH] [Price Input] [↻] [$ / Σ] [Eye] [X]
+                    // Layout: [Icon + Name/AH] [Price Input] [↻] [$ / Σ] [★] [Eye] [X]
                     int delX = x + WINDOW_WIDTH - 24;
-                    int eyeX = delX - 20;
-                    int modeX = eyeX - 20;
+                    int eyeX = delX - 19;
+                    int starX = eyeX - 19;
+                    int modeX = starX - 20;
                     int refreshX = modeX - 20;
                     int inputX = refreshX - 48 - 4;
 
@@ -296,8 +343,17 @@ public class MainTradingScreen extends Screen {
                     mBtn.setCustomTextColor(mCol);
                     listButtons.add(mBtn);
 
+                    // Favorite Star Button (★ / ☆)
+                    CustomButton starBtn = new CustomButton(starX, rowY + 5, 17, 16, p.isFavorite ? "★" : "☆", b -> {
+                        p.isFavorite = !p.isFavorite;
+                        state.save();
+                        init();
+                    }, CustomButton.Type.TRANSPARENT);
+                    starBtn.setCustomTextColor(p.isFavorite ? 0xFFFBBF24 : 0xFF64748B);
+                    listButtons.add(starBtn);
+
                     // Eye
-                    listButtons.add(new CustomButton(eyeX, rowY + 5, 18, 16, p.isVisible ? "👁" : "Ø", b -> {
+                    listButtons.add(new CustomButton(eyeX, rowY + 5, 17, 16, p.isVisible ? "👁" : "Ø", b -> {
                         p.isVisible = !p.isVisible;
                         b.setMessage(TextHelper.literal(p.isVisible ? "👁" : "Ø"));
                         state.save();
@@ -359,6 +415,61 @@ public class MainTradingScreen extends Screen {
             }, state.autoApplyMinPrice ? CustomButton.Type.PRIMARY : CustomButton.Type.SECONDARY));
             curY += 20 + GAP;
 
+            // Sell Full Mode Toggle
+            String fullModeText = "Full-лот (/ah sell ... full): " + (state.sellFullMode ? "ВКЛ" : "ВЫКЛ");
+            addScrollButton(new CustomButton(x + S_PAD, curY, WINDOW_WIDTH - 2 * S_PAD, 20, fullModeText, b -> {
+                state.sellFullMode = !state.sellFullMode;
+                state.save();
+                init();
+            }, state.sellFullMode ? CustomButton.Type.PRIMARY : CustomButton.Type.SECONDARY));
+            curY += 20 + GAP;
+
+            // Auction Ding Sound Toggle
+            String soundText = "Звук выгодного лота: " + (state.auctionSoundEnabled ? "ВКЛ" : "ВЫКЛ");
+            addScrollButton(new CustomButton(x + S_PAD, curY, WINDOW_WIDTH - 2 * S_PAD, 20, soundText, b -> {
+                state.auctionSoundEnabled = !state.auctionSoundEnabled;
+                state.save();
+                init();
+            }, state.auctionSoundEnabled ? CustomButton.Type.PRIMARY : CustomButton.Type.SECONDARY));
+            curY += 20 + GAP;
+
+            // Inventory Mini-Menu Buttons Toggle
+            String invBtnText = "Кнопки в инвентаре: " + (state.inventoryButtonsEnabled ? "ВКЛ" : "ВЫКЛ");
+            addScrollButton(new CustomButton(x + S_PAD, curY, WINDOW_WIDTH - 2 * S_PAD, 20, invBtnText, b -> {
+                state.inventoryButtonsEnabled = !state.inventoryButtonsEnabled;
+                state.save();
+                init();
+            }, state.inventoryButtonsEnabled ? CustomButton.Type.PRIMARY : CustomButton.Type.SECONDARY));
+            curY += 20 + GAP;
+
+            // HUD Scale Setting
+            String hudScaleText = "Размер HUD-иконок: " + Math.round(state.hudScale * 100) + "%";
+            addScrollButton(new CustomButton(x + S_PAD, curY, WINDOW_WIDTH - 2 * S_PAD, 20, hudScaleText, b -> {
+                float[] steps = {0.6f, 0.75f, 0.85f, 1.0f, 1.15f, 1.3f, 1.5f, 1.75f, 2.0f};
+                float next = steps[0];
+                for (float st : steps) {
+                    if (st > state.hudScale + 0.02f) { next = st; break; }
+                }
+                state.hudScale = next;
+                state.save();
+                init();
+            }, CustomButton.Type.SECONDARY));
+            curY += 20 + GAP;
+
+            // Inventory Buttons Scale Setting
+            String invScaleText = "Размер кнопок инв.: " + Math.round(state.invButtonScale * 100) + "%";
+            addScrollButton(new CustomButton(x + S_PAD, curY, WINDOW_WIDTH - 2 * S_PAD, 20, invScaleText, b -> {
+                float[] steps = {0.7f, 0.85f, 1.0f, 1.15f, 1.3f, 1.5f};
+                float next = steps[0];
+                for (float st : steps) {
+                    if (st > state.invButtonScale + 0.02f) { next = st; break; }
+                }
+                state.invButtonScale = next;
+                state.save();
+                init();
+            }, CustomButton.Type.SECONDARY));
+            curY += 20 + GAP;
+
             // 1. Open Auction
             String openText = listeningForOpenAuctionKey ? "[ ... ]" : "[ " + AucHelperClient.keyOpenAuction.getBoundKeyLocalizedText().getString().toUpperCase() + " ]";
             addScrollButton(new CustomButton(x + S_PAD, curY, WINDOW_WIDTH - 2 * S_PAD, 20, "Открыть аукцион: " + openText, b -> { resetListeners(); listeningForOpenAuctionKey = true; init(); }, CustomButton.Type.SECONDARY));
@@ -392,7 +503,121 @@ public class MainTradingScreen extends Screen {
             curY += 20 + GAP;
 
             settingsContentHeight = curY - startY;
+
+        } else if (activeTab == 3) {
+            // Custom Binds Tab Header: [+ Бинд (126)] [Ред. HUD (74)] [Сброс INV (72)]
+            addButtonWidget(new CustomButton(x + 10, contentY, 126, 20, "+ Добавить бинд", b -> {
+                CustomBind nb = new CustomBind("Home", "/home", "minecraft:red_bed", true, false);
+                nb.x = 20;
+                nb.y = 60 + state.customBinds.size() * 26;
+                openBindPopup(nb, true);
+            }, CustomButton.Type.DASHED));
+
+            addButtonWidget(new CustomButton(x + 140, contentY, 74, 20, "Ред. HUD", b -> {
+                isEditMode = true;
+                state.hudEditing = true;
+                state.save();
+                init();
+            }, CustomButton.Type.SECONDARY));
+
+            addButtonWidget(new CustomButton(x + 218, contentY, 72, 20, "Сброс INV", b -> {
+                state.hasCustomInvMenuPos = false;
+                for (CustomBind cb : state.customBinds) {
+                    cb.hasCustomInvPos = false;
+                }
+                state.save();
+                ToastManager.getInstance().show("Позиции в инвентаре сброшены", 0xFF1E293B);
+            }, CustomButton.Type.SECONDARY));
+
+            contentY += 20 + GAP;
+
+            int listY = contentY;
+            int listH = y + winHeight - 10 - listY;
+
+            int contentH = state.customBinds.size() * DB_ITEM_H;
+            int maxScroll = Math.max(0, contentH - listH);
+            if (scrollAmount > maxScroll) scrollAmount = maxScroll;
+            if (scrollAmount < 0) scrollAmount = 0;
+
+            int startY = listY - (int) scrollAmount;
+
+            for (int i = 0; i < state.customBinds.size(); i++) {
+                CustomBind bind = state.customBinds.get(i);
+                int rowY = startY + i * DB_ITEM_H;
+
+                if (rowY >= listY - DB_ITEM_H && rowY < listY + listH) {
+                    int delX = x + WINDOW_WIDTH - 24;
+                    int editX = delX - 20;
+                    int hudX = editX - 30;
+                    int invX = hudX - 30;
+
+                    CustomButton invBtn = new CustomButton(invX, rowY + 5, 28, 16, "INV", b -> {
+                        bind.showInInventory = !bind.showInInventory;
+                        state.save();
+                        init();
+                    }, bind.showInInventory ? CustomButton.Type.PRIMARY : CustomButton.Type.SECONDARY);
+                    listButtons.add(invBtn);
+
+                    CustomButton hudBtn = new CustomButton(hudX, rowY + 5, 28, 16, "HUD", b -> {
+                        bind.showOnHud = !bind.showOnHud;
+                        state.save();
+                        init();
+                    }, bind.showOnHud ? CustomButton.Type.PRIMARY : CustomButton.Type.SECONDARY);
+                    if (bind.showOnHud) hudBtn.setCustomColor(0xFFD97706);
+                    listButtons.add(hudBtn);
+
+                    CustomButton editBtn = new CustomButton(editX, rowY + 5, 18, 16, "✎", b -> {
+                        openBindPopup(bind, false);
+                    }, CustomButton.Type.SECONDARY);
+                    listButtons.add(editBtn);
+
+                    int idx = i;
+                    listButtons.add(new CustomButton(delX, rowY + 5, 16, 16, "x", b -> {
+                        if (idx >= 0 && idx < state.customBinds.size()) {
+                            state.customBinds.remove(idx);
+                            state.save();
+                            init();
+                        }
+                    }, CustomButton.Type.TRANSPARENT));
+                }
+            }
         }
+    }
+
+    private String getSortLabel(int mode) {
+        return switch (mode) {
+            case 1 -> "★↑";
+            case 2 -> "А-Я";
+            case 3 -> "¤↓";
+            case 4 -> "¤↑";
+            default -> "↕";
+        };
+    }
+
+    private String getSortToastName(int mode) {
+        return switch (mode) {
+            case 1 -> "Сначала избранные";
+            case 2 -> "По алфавиту (А–Я)";
+            case 3 -> "Цена по убыванию";
+            case 4 -> "Цена по возрастанию";
+            default -> "По умолчанию";
+        };
+    }
+
+    private List<ItemPreset> getFilteredPresets(ModState state) {
+        List<ItemPreset> list = state.itemDatabase.stream()
+            .filter(p -> !state.favoritesOnly || p.isFavorite)
+            .filter(p -> state.searchQuery.isEmpty() || p.displayName.toLowerCase().contains(state.searchQuery.toLowerCase()))
+            .collect(Collectors.toList());
+
+        switch (state.sortMode) {
+            case 1 -> list.sort(Comparator.comparing((ItemPreset p) -> !p.isFavorite));
+            case 2 -> list.sort(Comparator.comparing(p -> p.displayName != null ? p.displayName.toLowerCase() : ""));
+            case 3 -> list.sort(Comparator.comparingDouble((ItemPreset p) -> p.pricePerItem).reversed());
+            case 4 -> list.sort(Comparator.comparingDouble(p -> p.pricePerItem));
+            default -> {}
+        }
+        return list;
     }
 
     private void addScrollButton(CustomButton b) {
@@ -401,14 +626,23 @@ public class MainTradingScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+        if (isEditMode && editingPreset == null && editingBind == null) {
+            ModState s = ModState.getInstance();
+            float delta = verticalAmount > 0 ? 0.1f : -0.1f;
+            s.hudScale = Math.round(MathHelper.clamp(s.hudScale + delta, 0.5f, 2.0f) * 10f) / 10f;
+            s.save();
+            return true;
+        }
         int winHeight = 240;
         int x = (this.width - WINDOW_WIDTH) / 2;
         int y = (this.height - winHeight) / 2;
-        int listY = (activeTab == 1) ? (y + 36) : (y + 15);
-        int listH = (activeTab == 1) ? (winHeight - 46) : (winHeight - 25);
+        int listY = (activeTab == 1 || activeTab == 3) ? (y + 36) : (y + 15);
+        int listH = (activeTab == 1 || activeTab == 3) ? (winHeight - 46) : (winHeight - 25);
 
         if (mouseX >= x && mouseX <= x + WINDOW_WIDTH && mouseY >= listY && mouseY <= listY + listH) {
-            int contentH = (activeTab == 1) ? (ModState.getInstance().itemDatabase.size() * DB_ITEM_H) : settingsContentHeight;
+            int contentH = (activeTab == 1)
+                ? (getFilteredPresets(ModState.getInstance()).size() * DB_ITEM_H)
+                : (activeTab == 3 ? ModState.getInstance().customBinds.size() * DB_ITEM_H : settingsContentHeight);
             int maxScroll = Math.max(0, contentH - listH);
             float prev = scrollAmount;
             scrollAmount = MathHelper.clamp(scrollAmount - (float) verticalAmount * 15, 0, maxScroll);
@@ -422,13 +656,34 @@ public class MainTradingScreen extends Screen {
     public boolean keyPressed(KeyInput input) {
         int keyCode = input.key();
 
+        if (editingBind != null) {
+            if (listeningForCustomBindKey) {
+                if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+                    editingBind.keyCode = -1;
+                    editingBind.isMouseKey = false;
+                } else {
+                    editingBind.keyCode = keyCode;
+                    editingBind.isMouseKey = false;
+                }
+                listeningForCustomBindKey = false;
+                if (bindKeyButton != null) {
+                    bindKeyButton.setMessage(TextHelper.literal("Клавиша: [ " + editingBind.getKeyDisplayName() + " ]"));
+                }
+                return true;
+            }
+            if (keyCode == GLFW.GLFW_KEY_ESCAPE) { closeBindPopup(); return true; }
+            if (bindLabelField != null && bindLabelField.isFocused() && bindLabelField.keyPressed(input)) return true;
+            if (bindCmdField != null && bindCmdField.isFocused() && bindCmdField.keyPressed(input)) return true;
+            return true;
+        }
+
         if (editingPreset != null) {
             if (keyCode == GLFW.GLFW_KEY_ESCAPE) { closePopup(); return true; }
             if (popupPriceField != null && popupPriceField.keyPressed(input)) return true;
             return true;
         }
 
-        if ((activeTab == 1 || activeTab == 2) && (keyCode == GLFW.GLFW_KEY_UP || keyCode == GLFW.GLFW_KEY_DOWN)) {
+        if ((activeTab == 1 || activeTab == 2 || activeTab == 3) && (keyCode == GLFW.GLFW_KEY_UP || keyCode == GLFW.GLFW_KEY_DOWN)) {
             float step = 20.0f;
             if (keyCode == GLFW.GLFW_KEY_UP) scrollAmount -= step;
             else scrollAmount += step;
@@ -466,6 +721,32 @@ public class MainTradingScreen extends Screen {
         double mouseY = click.y();
         int button = click.button();
 
+        if (editingBind != null) {
+            if (listeningForCustomBindKey) {
+                editingBind.keyCode = button;
+                editingBind.isMouseKey = true;
+                listeningForCustomBindKey = false;
+                if (bindKeyButton != null) {
+                    bindKeyButton.setMessage(TextHelper.literal("Клавиша: [ " + editingBind.getKeyDisplayName() + " ]"));
+                }
+                return true;
+            }
+            if (bindLabelField != null && bindLabelField.mouseClicked(click, doubled)) {
+                setFocused(bindLabelField);
+                if (bindCmdField != null) bindCmdField.setFocused(false);
+                return true;
+            }
+            if (bindCmdField != null && bindCmdField.mouseClicked(click, doubled)) {
+                setFocused(bindCmdField);
+                if (bindLabelField != null) bindLabelField.setFocused(false);
+                return true;
+            }
+            for (CustomButton btn : bindPopupButtons) {
+                if (btn.mouseClicked(click, doubled)) return true;
+            }
+            return true;
+        }
+
         if (editingPreset != null) {
             if (popupPriceField != null && popupPriceField.mouseClicked(click, doubled)) {
                 setFocused(popupPriceField);
@@ -499,17 +780,15 @@ public class MainTradingScreen extends Screen {
         int x = (this.width - WINDOW_WIDTH) / 2;
         int y = (this.height - winHeight) / 2;
 
-        if (activeTab == 1 || activeTab == 2) {
-            int listY = (activeTab == 1) ? (y + 36) : (y + 15);
-            int listH = (activeTab == 1) ? (winHeight - 46) : (winHeight - 25);
+        if (activeTab == 1 || activeTab == 2 || activeTab == 3) {
+            int listY = (activeTab == 1 || activeTab == 3) ? (y + 36) : (y + 15);
+            int listH = (activeTab == 1 || activeTab == 3) ? (winHeight - 46) : (winHeight - 25);
 
             int contentH = settingsContentHeight;
             if (activeTab == 1) {
-                ModState s = ModState.getInstance();
-                long count = s.itemDatabase.stream()
-                    .filter(p -> s.searchQuery.isEmpty() || p.displayName.toLowerCase().contains(s.searchQuery.toLowerCase()))
-                    .count();
-                contentH = (int) count * DB_ITEM_H;
+                contentH = getFilteredPresets(ModState.getInstance()).size() * DB_ITEM_H;
+            } else if (activeTab == 3) {
+                contentH = ModState.getInstance().customBinds.size() * DB_ITEM_H;
             }
 
             int maxScroll = Math.max(0, contentH - listH);
@@ -524,11 +803,13 @@ public class MainTradingScreen extends Screen {
 
         if (isEditMode) {
             ModState s = ModState.getInstance();
+            float hs = Math.max(0.5f, Math.min(2.0f, s.hudScale));
+            int scaledH = Math.round(22 * hs);
             // Widget Clicks
             for (ItemPreset p : s.itemDatabase) {
                 if (!p.isVisible) continue;
-                int w = getWidgetWidth(p);
-                if (mouseX >= p.x && mouseX <= p.x + w && mouseY >= p.y && mouseY <= p.y + 22) {
+                int w = Math.round(getWidgetWidth(p) * hs);
+                if (mouseX >= p.x && mouseX <= p.x + w && mouseY >= p.y && mouseY <= p.y + scaledH) {
                     if (button == 0) { // Left Click - Drag
                         draggedPreset = p;
                         dragX = mouseX - p.x;
@@ -541,11 +822,29 @@ public class MainTradingScreen extends Screen {
                     }
                 }
             }
+            // CustomBind HUD Widget Clicks
+            for (CustomBind b : s.customBinds) {
+                if (!b.showOnHud) continue;
+                int w = Math.round(OverlayRenderer.getBindWidgetWidth(textRenderer, b) * hs);
+                if (mouseX >= b.x && mouseX <= b.x + w && mouseY >= b.y && mouseY <= b.y + scaledH) {
+                    if (button == 0) {
+                        draggedBind = b;
+                        draggedPreset = null;
+                        dragX = mouseX - b.x;
+                        dragY = mouseY - b.y;
+                        isDraggingWidget = true;
+                        return true;
+                    } else if (button == 1) {
+                        openBindPopup(b, false);
+                        return true;
+                    }
+                }
+            }
             return super.mouseClicked(click, doubled);
         }
 
-        int listY = (activeTab == 1) ? (y + 36) : (y + 15);
-        int listH = (activeTab == 1) ? (winHeight - 46) : (winHeight - 25);
+        int listY = (activeTab == 1 || activeTab == 3) ? (y + 36) : (y + 15);
+        int listH = (activeTab == 1 || activeTab == 3) ? (winHeight - 46) : (winHeight - 25);
 
         // Check scrolling buttons and fields
         if (mouseX >= x && mouseX <= x + WINDOW_WIDTH && mouseY >= listY && mouseY <= listY + listH) {
@@ -558,17 +857,18 @@ public class MainTradingScreen extends Screen {
                     return true;
                 }
             }
-            // Click on "AH: ..." min price text to copy it into the item's price field
+            // Click on item icon/name to open /ah search, or on "AH: ..." to copy min price
             if (activeTab == 1 && button == 0) {
                 ModState s = ModState.getInstance();
-                List<ItemPreset> filtered = s.itemDatabase.stream()
-                    .filter(p -> s.searchQuery.isEmpty() || p.displayName.toLowerCase().contains(s.searchQuery.toLowerCase()))
-                    .collect(Collectors.toList());
+                List<ItemPreset> filtered = getFilteredPresets(s);
                 int startY = listY - (int) scrollAmount;
                 for (int i = 0; i < filtered.size(); i++) {
                     ItemPreset p = filtered.get(i);
                     int ry = startY + i * DB_ITEM_H;
-                    if (p.hasAuctionMin() && mouseX >= x + 28 && mouseX <= x + 138 && mouseY >= ry + 13 && mouseY <= ry + 26) {
+                    if (mouseY < ry || mouseY >= ry + DB_ITEM_H) continue;
+
+                    // 1. Click on "AH: ..." subtitle -> apply min price
+                    if (p.hasAuctionMin() && mouseX >= x + 28 && mouseX <= x + 138 && mouseY >= ry + 14 && mouseY <= ry + 26) {
                         double minP = p.getDisplayedAuctionMin();
                         p.pricePerItem = minP;
                         p.priceInput = s.formatInput(minP);
@@ -576,6 +876,36 @@ public class MainTradingScreen extends Screen {
                         ToastManager.getInstance().show("Подставлена цена AH: " + s.formatInput(minP), 0xFF166534);
                         init();
                         return true;
+                    }
+
+                    // 2. Click on item icon or name -> open /ah search <item>
+                    if (mouseX >= x + 8 && mouseX <= x + 138) {
+                        String query = p.displayName != null ? p.displayName.replaceAll("§.", "").trim() : "";
+                        if (!query.isEmpty() && client != null) {
+                            String cmd = "/ah search " + query;
+                            if (s.safeMode) {
+                                client.setScreen(new SafeCommandScreen(cmd));
+                            } else {
+                                client.setScreen(null);
+                                AucHelperClient.sendCommand(client, cmd);
+                            }
+                            return true;
+                        }
+                    }
+                }
+            }
+            // Click on custom bind icon/name in tab 3 -> execute command
+            if (activeTab == 3 && button == 0) {
+                ModState s = ModState.getInstance();
+                int startY = listY - (int) scrollAmount;
+                for (int i = 0; i < s.customBinds.size(); i++) {
+                    CustomBind bind = s.customBinds.get(i);
+                    int ry = startY + i * DB_ITEM_H;
+                    if (mouseY >= ry && mouseY < ry + DB_ITEM_H && mouseX >= x + 8 && mouseX <= x + 178) {
+                        if (bind.command != null && !bind.command.trim().isEmpty() && client != null) {
+                            AucHelperClient.executeBindCommand(client, bind.command);
+                            return true;
+                        }
                     }
                 }
             }
@@ -597,15 +927,13 @@ public class MainTradingScreen extends Screen {
 
         if (isScrolling) {
             int winHeight = 240;
-            int listH = (activeTab == 1) ? (winHeight - 46) : (winHeight - 25);
+            int listH = (activeTab == 1 || activeTab == 3) ? (winHeight - 46) : (winHeight - 25);
 
             int contentH = settingsContentHeight;
             if (activeTab == 1) {
-                ModState s = ModState.getInstance();
-                long count = s.itemDatabase.stream()
-                    .filter(p -> s.searchQuery.isEmpty() || p.displayName.toLowerCase().contains(s.searchQuery.toLowerCase()))
-                    .count();
-                contentH = (int) count * DB_ITEM_H;
+                contentH = getFilteredPresets(ModState.getInstance()).size() * DB_ITEM_H;
+            } else if (activeTab == 3) {
+                contentH = ModState.getInstance().customBinds.size() * DB_ITEM_H;
             }
 
             int maxScroll = Math.max(0, contentH - listH);
@@ -624,10 +952,17 @@ public class MainTradingScreen extends Screen {
             return true;
         }
 
-        if (isEditMode && isDraggingWidget && draggedPreset != null && button == 0) {
-            draggedPreset.x = (int) (mouseX - dragX);
-            draggedPreset.y = (int) (mouseY - dragY);
-            return true;
+        if (isEditMode && isDraggingWidget && button == 0) {
+            if (draggedPreset != null) {
+                draggedPreset.x = (int) (mouseX - dragX);
+                draggedPreset.y = (int) (mouseY - dragY);
+                return true;
+            }
+            if (draggedBind != null) {
+                draggedBind.x = (int) (mouseX - dragX);
+                draggedBind.y = (int) (mouseY - dragY);
+                return true;
+            }
         }
         return super.mouseDragged(click, deltaX, deltaY);
     }
@@ -638,6 +973,7 @@ public class MainTradingScreen extends Screen {
         if (isEditMode && isDraggingWidget) {
             isDraggingWidget = false;
             draggedPreset = null;
+            draggedBind = null;
             ModState.getInstance().save();
             return true;
         }
@@ -646,6 +982,11 @@ public class MainTradingScreen extends Screen {
 
     @Override
     public boolean charTyped(CharInput input) {
+        if (editingBind != null) {
+            if (bindLabelField != null && bindLabelField.isFocused()) return bindLabelField.charTyped(input);
+            if (bindCmdField != null && bindCmdField.isFocused()) return bindCmdField.charTyped(input);
+            return true;
+        }
         if (editingPreset != null && popupPriceField != null) {
             return popupPriceField.charTyped(input);
         }
@@ -705,14 +1046,23 @@ public class MainTradingScreen extends Screen {
         Matrix3x2fStack matrices = context.getMatrices();
 
         if (isEditMode) {
-            context.drawCenteredTextWithShadow(textRenderer, "Режим редактирования HUD. Нажмите ESC для сохранения.", this.width / 2, 10, 0xFFFBBF24);
             ModState s = ModState.getInstance();
+            float hs = Math.max(0.5f, Math.min(2.0f, s.hudScale));
+            int scaledH = Math.round(22 * hs);
+            context.drawCenteredTextWithShadow(textRenderer,
+                "Редактор HUD (Масштаб: " + Math.round(hs * 100) + "%, колёсико — размер). ESC — сохранить.",
+                this.width / 2, 10, 0xFFFBBF24);
             for (ItemPreset p : s.itemDatabase) {
                 if (!p.isVisible) continue;
-                int w = getWidgetWidth(p);
-                context.fill(p.x, p.y, p.x + w, p.y + 22, 0x80000000);
-                renderDashedBorder(context, p.x, p.y, w, 22, 0xFFFBBF24);
-                context.drawItem(p.getStack(), p.x + 4, p.y + 3);
+                int w = Math.round(getWidgetWidth(p) * hs);
+                context.fill(p.x, p.y, p.x + w, p.y + scaledH, 0x40000000);
+                renderDashedBorder(context, p.x, p.y, w, scaledH, 0xFFFBBF24);
+            }
+            for (CustomBind b : s.customBinds) {
+                if (!b.showOnHud) continue;
+                int w = Math.round(OverlayRenderer.getBindWidgetWidth(textRenderer, b) * hs);
+                context.fill(b.x, b.y, b.x + w, b.y + scaledH, 0x40000000);
+                renderDashedBorder(context, b.x, b.y, w, scaledH, 0xFF38BDF8);
             }
 
             if (editingPreset != null) {
@@ -728,6 +1078,9 @@ public class MainTradingScreen extends Screen {
 
                 if (popupPriceField != null) popupPriceField.render(context, mx, my, delta);
                 for (CustomButton btn : popupButtons) btn.render(context, mx, my, delta);
+            }
+            if (editingBind != null) {
+                renderBindPopup(context, mx, my, delta);
             }
         } else {
             super.render(context, mx, my, delta);
@@ -761,7 +1114,7 @@ public class MainTradingScreen extends Screen {
                 if (qtyField != null) qtyField.render(context, mx, my, delta);
                 if (adjField != null) adjField.render(context, mx, my, delta);
 
-            } else if (activeTab == 1 || activeTab == 2) {
+            } else if (activeTab == 1 || activeTab == 2 || activeTab == 3) {
                 if (activeTab == 1 && searchField != null) {
                     searchField.render(context, mx, my, delta);
                     if (searchField.getText().isEmpty() && !searchField.isFocused()) {
@@ -769,8 +1122,8 @@ public class MainTradingScreen extends Screen {
                     }
                 }
 
-                int listY = (activeTab == 1) ? (y + 36) : (y + 15);
-                int listH = (activeTab == 1) ? (winHeight - 46) : (winHeight - 25);
+                int listY = (activeTab == 1 || activeTab == 3) ? (y + 36) : (y + 15);
+                int listH = (activeTab == 1 || activeTab == 3) ? (winHeight - 46) : (winHeight - 25);
 
                 context.enableScissor(x, listY, x + WINDOW_WIDTH, listY + listH);
 
@@ -778,10 +1131,12 @@ public class MainTradingScreen extends Screen {
                 int contentH = 0;
 
                 if (activeTab == 1) {
-                    List<ItemPreset> filtered = s.itemDatabase.stream()
-                        .filter(p -> s.searchQuery.isEmpty() || p.displayName.toLowerCase().contains(s.searchQuery.toLowerCase()))
-                        .collect(Collectors.toList());
+                    List<ItemPreset> filtered = getFilteredPresets(s);
                     contentH = filtered.size() * DB_ITEM_H;
+
+                    if (filtered.isEmpty() && s.favoritesOnly) {
+                        context.drawCenteredTextWithShadow(textRenderer, "Нет избранных товаров (нажмите ☆)", x + WINDOW_WIDTH / 2, listY + 30, 0xFF64748B);
+                    }
 
                     int startY = listY - (int) scrollAmount;
                     for (int i = 0; i < filtered.size(); i++) {
@@ -793,7 +1148,9 @@ public class MainTradingScreen extends Screen {
                             if (mx >= x + 10 && mx <= x + 26 && my >= ry + 5 && my <= ry + 21) tooltipStack = stack;
 
                             String name = p.displayName.length() > 15 ? p.displayName.substring(0, 15) + ".." : p.displayName;
-                            context.drawText(textRenderer, TextHelper.literal(name), x + 30, ry + 3, 0xFFE2E8F0, false);
+                            boolean hoveredAh = p.hasAuctionMin() && mx >= x + 28 && mx <= x + 138 && my >= ry + 14 && my <= ry + 26;
+                            boolean hoveredItem = !hoveredAh && mx >= x + 8 && mx <= x + 138 && my >= ry && my < ry + DB_ITEM_H && my >= listY && my <= listY + listH;
+                            context.drawText(textRenderer, TextHelper.literal(name), x + 30, ry + 3, hoveredItem ? 0xFF38BDF8 : 0xFFE2E8F0, false);
 
                             // Auction min price subtitle (clickable to apply)
                             String ahText;
@@ -802,9 +1159,8 @@ public class MainTradingScreen extends Screen {
                                 double minVal = p.getDisplayedAuctionMin();
                                 String age = AuctionTracker.formatAge(p.lastAuctionUpdateTime);
                                 ahText = "AH: " + TextHelper.formatK(minVal) + (age.isEmpty() ? "" : " · " + age);
-                                boolean hoveredAh = mx >= x + 28 && mx <= x + 138 && my >= ry + 13 && my <= ry + 26;
                                 if (hoveredAh) ahColor = 0xFFFFFFFF;
-                                else ahColor = (p.pricePerItem > 0 && minVal <= p.pricePerItem) ? 0xFF4ADE80 : 0xFFFBBF24;
+                                else ahColor = (p.pricePerItem > 0 && minVal < p.pricePerItem) ? 0xFF4ADE80 : 0xFFFBBF24;
                             } else {
                                 ahText = "AH: —";
                                 ahColor = 0xFF64748B;
@@ -820,6 +1176,34 @@ public class MainTradingScreen extends Screen {
                         }
                     }
                     for (TextFieldWidget f : managerFields) f.render(context, mx, my, delta);
+                } else if (activeTab == 3) {
+                    contentH = s.customBinds.size() * DB_ITEM_H;
+                    if (s.customBinds.isEmpty()) {
+                        context.drawCenteredTextWithShadow(textRenderer, "Нажмите «+ Добавить бинд» выше", x + WINDOW_WIDTH / 2, listY + 30, 0xFF64748B);
+                    }
+                    int startY = listY - (int) scrollAmount;
+                    for (int i = 0; i < s.customBinds.size(); i++) {
+                        CustomBind bind = s.customBinds.get(i);
+                        int ry = startY + i * DB_ITEM_H;
+                        if (ry >= listY - DB_ITEM_H && ry < listY + listH) {
+                            context.drawItem(bind.getIconStack(), x + 10, ry + 5);
+                            String lbl = bind.label != null ? bind.label : "";
+                            if (lbl.length() > 14) lbl = lbl.substring(0, 14) + "..";
+                            boolean hoveredBind = mx >= x + 8 && mx <= x + 178 && my >= ry && my < ry + DB_ITEM_H && my >= listY && my <= listY + listH;
+                            context.drawText(textRenderer, TextHelper.literal(lbl), x + 30, ry + 3, hoveredBind ? 0xFF38BDF8 : 0xFFE2E8F0, false);
+
+                            String cmdSub = (bind.command != null ? bind.command : "")
+                                    + (bind.keyCode != -1 ? " [" + bind.getKeyDisplayName() + "]" : "");
+                            if (cmdSub.length() > 22) cmdSub = cmdSub.substring(0, 22) + "..";
+                            matrices.pushMatrix();
+                            matrices.translate(x + 30, ry + 15);
+                            matrices.scale(0.75f, 0.75f);
+                            context.drawText(textRenderer, TextHelper.literal(cmdSub), 0, 0, 0xFF94A3B8, false);
+                            matrices.popMatrix();
+
+                            context.fill(x + 10, ry + DB_ITEM_H - 1, x + WINDOW_WIDTH - 10, ry + DB_ITEM_H, 0x22FFFFFF);
+                        }
+                    }
                 } else {
                     contentH = settingsContentHeight;
                 }
@@ -855,7 +1239,109 @@ public class MainTradingScreen extends Screen {
                 context.drawTextWithShadow(textRenderer, TextHelper.literal(wm), 0, 0, 0xFFFFAA00);
                 matrices.popMatrix();
             }
+
+            if (editingBind != null) {
+                renderBindPopup(context, mx, my, delta);
+            }
         }
+    }
+
+    private void renderBindPopup(DrawContext context, int mx, int my, float delta) {
+        context.fill(0, 0, this.width, this.height, 0xB0000000);
+        int w = 216;
+        int h = 166;
+        int px = (this.width - w) / 2;
+        int py = (this.height - h) / 2;
+
+        context.fill(px, py, px + w, py + h, 0xFF1E293B);
+        renderDashedBorder(context, px, py, w, h, 0xFF3B82F6);
+
+        context.drawCenteredTextWithShadow(textRenderer, isNewBind ? "Новый бинд" : "Редактировать бинд", px + w / 2, py + 8, 0xFFFFFFFF);
+
+        context.drawText(textRenderer, TextHelper.literal("Название:"), px + 14, py + 24, 0xFF94A3B8, false);
+        if (bindLabelField != null) bindLabelField.render(context, mx, my, delta);
+
+        context.drawText(textRenderer, TextHelper.literal("Команда:"), px + 14, py + 54, 0xFF94A3B8, false);
+        if (bindCmdField != null) bindCmdField.render(context, mx, my, delta);
+
+        // Icon preview box
+        context.fill(px + 14, py + 86, px + 34, py + 106, 0xFF0F172A);
+        context.drawItem(editingBind.getIconStack(), px + 16, py + 88);
+
+        for (CustomButton btn : bindPopupButtons) btn.render(context, mx, my, delta);
+    }
+
+    private void openBindPopup(CustomBind bind, boolean isNew) {
+        this.editingBind = bind;
+        this.isNewBind = isNew;
+        this.listeningForCustomBindKey = false;
+        this.bindPopupButtons.clear();
+
+        int w = 216;
+        int h = 166;
+        int px = (this.width - w) / 2;
+        int py = (this.height - h) / 2;
+
+        bindLabelField = new TextFieldWidget(textRenderer, px + 14, py + 34, w - 28, 16, TextHelper.literal("Название"));
+        bindLabelField.setMaxLength(20);
+        bindLabelField.setText(bind.label != null ? bind.label : "");
+
+        bindCmdField = new TextFieldWidget(textRenderer, px + 14, py + 64, w - 28, 16, TextHelper.literal("Команда"));
+        bindCmdField.setMaxLength(120);
+        bindCmdField.setText(bind.command != null ? bind.command : "");
+
+        // Icon from held item
+        bindPopupButtons.add(new CustomButton(px + 40, py + 86, 76, 20, "Из руки", b -> {
+            if (client != null && client.player != null && !client.player.getMainHandStack().isEmpty()) {
+                bind.iconItemId = Registries.ITEM.getId(client.player.getMainHandStack().getItem()).toString();
+            } else {
+                ToastManager.getInstance().show("Возьмите предмет в руку!", 0xFF991B1B);
+            }
+        }, CustomButton.Type.SECONDARY));
+
+        // Cycle preset icons
+        bindPopupButtons.add(new CustomButton(px + 120, py + 86, 82, 20, "↻ Иконка", b -> {
+            bind.cyclePresetIcon();
+        }, CustomButton.Type.SECONDARY));
+
+        // Hotkey button
+        bindKeyButton = new CustomButton(px + 14, py + 112, w - 28, 18, "Клавиша: [ " + bind.getKeyDisplayName() + " ]", b -> {
+            listeningForCustomBindKey = true;
+            b.setMessage(TextHelper.literal("Нажмите клавишу (ESC = сброс)"));
+        }, CustomButton.Type.SECONDARY);
+        bindPopupButtons.add(bindKeyButton);
+
+        // Save button
+        bindPopupButtons.add(new CustomButton(px + 54, py + 138, w - 108, 20, "Сохранить", b -> {
+            String lbl = bindLabelField.getText().trim();
+            String cmd = bindCmdField.getText().trim();
+            if (cmd.isEmpty()) {
+                ToastManager.getInstance().show("Введите команду!", 0xFF991B1B);
+                return;
+            }
+            bind.label = lbl.isEmpty() ? cmd : lbl;
+            bind.command = cmd;
+            ModState state = ModState.getInstance();
+            if (isNew && !state.customBinds.contains(bind)) {
+                state.customBinds.add(bind);
+            }
+            state.save();
+            closeBindPopup();
+            init();
+        }, CustomButton.Type.PRIMARY));
+
+        // Close (X)
+        bindPopupButtons.add(new CustomButton(px + w - 20, py + 4, 16, 16, "x", b -> closeBindPopup(), CustomButton.Type.TRANSPARENT));
+    }
+
+    private void closeBindPopup() {
+        this.editingBind = null;
+        this.isNewBind = false;
+        this.listeningForCustomBindKey = false;
+        this.bindLabelField = null;
+        this.bindCmdField = null;
+        this.bindKeyButton = null;
+        this.bindPopupButtons.clear();
     }
 
     private void renderDashedBorder(DrawContext context, int x, int y, int w, int h, int col) {

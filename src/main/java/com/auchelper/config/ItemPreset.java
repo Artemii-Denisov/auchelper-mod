@@ -3,6 +3,7 @@ package com.auchelper.config;
 import com.mojang.serialization.DynamicOps;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.component.ComponentChanges;
+import net.minecraft.component.ComponentType;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.LoreComponent;
 import net.minecraft.item.Item;
@@ -18,7 +19,9 @@ import net.minecraft.util.Identifier;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 public class ItemPreset {
     public String itemId;
@@ -30,6 +33,7 @@ public class ItemPreset {
     public int y = 100;
     public boolean isVisible = false; // Default: Hidden to prevent clutter
     public boolean isTotalPrice = false;
+    public boolean isFavorite = false;
 
     // Auction min price tracking
     public double lastAuctionMinPerItem = -1;
@@ -109,52 +113,60 @@ public class ItemPreset {
         return false;
     }
 
-    public static ItemStack normalizeStack(ItemStack stack) {
-        ItemStack copy = stack.copy();
-        copy.remove(DataComponentTypes.DAMAGE);
-
-        LoreComponent lore = copy.get(DataComponentTypes.LORE);
-        if (lore != null && !lore.lines().isEmpty()) {
-            List<Text> kept = new ArrayList<>();
-            for (Text line : lore.lines()) {
-                if (!isDynamicPriceOrAuctionLore(line.getString())) {
-                    kept.add(line);
-                }
-            }
-            if (kept.isEmpty()) {
-                copy.remove(DataComponentTypes.LORE);
-            } else if (kept.size() != lore.lines().size()) {
-                copy.set(DataComponentTypes.LORE, new LoreComponent(kept));
-            }
+    @SuppressWarnings("unchecked")
+    private static <T> void copyPatchEntry(ComponentChanges.Builder builder, ComponentType<T> type, Optional<?> value) {
+        if (value.isPresent()) {
+            builder.add(type, (T) value.get());
+        } else {
+            builder.remove(type);
         }
-        return copy;
+    }
+
+    public static ComponentChanges normalizeChanges(ComponentChanges raw) {
+        if (raw == null || raw.isEmpty()) return ComponentChanges.EMPTY;
+        ComponentChanges.Builder builder = ComponentChanges.builder();
+        for (Map.Entry<ComponentType<?>, Optional<?>> entry : raw.entrySet()) {
+            ComponentType<?> type = entry.getKey();
+            if (type == DataComponentTypes.DAMAGE) continue;
+            if (type == DataComponentTypes.LORE) {
+                Optional<?> val = entry.getValue();
+                if (val.isPresent() && val.get() instanceof LoreComponent lore) {
+                    List<Text> kept = new ArrayList<>();
+                    for (Text line : lore.lines()) {
+                        if (!isDynamicPriceOrAuctionLore(line.getString())) {
+                            kept.add(line);
+                        }
+                    }
+                    if (!kept.isEmpty()) {
+                        builder.add(DataComponentTypes.LORE, new LoreComponent(kept));
+                    }
+                }
+                // Omit LORE patch if empty or removed so "!minecraft:lore" is never written
+                continue;
+            }
+            copyPatchEntry(builder, type, entry.getValue());
+        }
+        return builder.build();
     }
 
     public static ComponentChanges extractNormalizedChanges(ItemStack stack) {
-        return normalizeStack(stack).getComponentChanges();
+        return normalizeChanges(stack.getComponentChanges());
     }
 
     /**
-     * Cleans legacy/dirty nbtString (e.g., containing HolyWorld dynamic "4 000¤" lore)
-     * so previously duplicated presets become identical and deduplicatable.
+     * Cleans legacy/dirty nbtString (e.g., containing HolyWorld dynamic "4 000¤" lore
+     * or negative "!minecraft:lore" patches) so presets match cleanly with held items.
      */
     public boolean normalizeStoredData() {
         if (nbtString == null || nbtString.isEmpty()) return false;
-        // Fast check: if nbtString contains the dynamic coin symbol or auction lore, re-normalize via ItemStack
-        if (nbtString.contains("¤") || nbtString.contains("Цена") || nbtString.contains("Продавец")) {
+        if (nbtString.contains("¤") || nbtString.contains("Цена") || nbtString.contains("Продавец")
+                || nbtString.contains("!minecraft:lore") || nbtString.contains("!minecraft:damage")) {
             try {
-                Identifier id = Identifier.tryParse(itemId);
-                if (id == null) return false;
-                Item item = Registries.ITEM.get(id);
-                ItemStack temp = new ItemStack(item);
                 NbtCompound compound = StringNbtReader.readCompound(nbtString);
                 ComponentChanges parsed = ComponentChanges.CODEC.parse(getNbtOps(), compound)
                         .result()
                         .orElse(ComponentChanges.EMPTY);
-                if (!parsed.isEmpty()) {
-                    temp.applyChanges(parsed);
-                }
-                ComponentChanges normalized = extractNormalizedChanges(temp);
+                ComponentChanges normalized = normalizeChanges(parsed);
                 String newNbt = normalized.isEmpty() ? null :
                         ComponentChanges.CODEC.encodeStart(getNbtOps(), normalized)
                                 .result()
@@ -200,16 +212,7 @@ public class ItemPreset {
                 ComponentChanges parsed = ComponentChanges.CODEC.parse(getNbtOps(), compound)
                         .result()
                         .orElse(ComponentChanges.EMPTY);
-                // Ensure normalized even if loaded from old config before normalizeStoredData ran
-                if (!parsed.isEmpty()) {
-                    Identifier id = Identifier.tryParse(itemId);
-                    if (id != null) {
-                        ItemStack temp = new ItemStack(Registries.ITEM.get(id));
-                        temp.applyChanges(parsed);
-                        parsed = extractNormalizedChanges(temp);
-                    }
-                }
-                cachedChanges = parsed;
+                cachedChanges = normalizeChanges(parsed);
                 cachedWithRegistry = hasWorldRegistry();
             } catch (Exception e) {
                 cachedChanges = ComponentChanges.EMPTY;
@@ -231,5 +234,62 @@ public class ItemPreset {
 
         if (stackEmpty && presetEmpty) return true;
         return Objects.equals(presetChanges, stackChanges);
+    }
+
+    /**
+     * Relaxed matching for items displayed inside /ah chest GUIs.
+     * Auction plugins often attach extra components (e.g., firework flight_duration or internal tags).
+     * - Plain presets (no custom_name and no custom_data) match any auction lot of the same itemId
+     *   that also has no custom_name.
+     * - Custom presets (like HolyWorld custom items) match by itemId + custom_name (stripped of formatting).
+     */
+    public boolean matchesAuctionLot(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        String stackId = Registries.ITEM.getId(stack.getItem()).toString();
+        if (!stackId.equals(this.itemId)) return false;
+
+        if (matches(stack)) return true;
+
+        ItemStack presetStack = getStack();
+
+        // Potions must match potion contents (e.g. invisibility vs strength)
+        if (!Objects.equals(presetStack.get(DataComponentTypes.POTION_CONTENTS), stack.get(DataComponentTypes.POTION_CONTENTS))) {
+            return false;
+        }
+
+        // Custom Bukkit/HolyWorld items (e.g. SnowBall, C4, eggkeeper) — fast-path if custom_data matches exactly
+        var presetCustomData = presetStack.get(DataComponentTypes.CUSTOM_DATA);
+        var lotCustomData = stack.get(DataComponentTypes.CUSTOM_DATA);
+        if (presetCustomData != null && lotCustomData != null && Objects.equals(presetCustomData, lotCustomData)) {
+            return true;
+        }
+
+        // Compare custom_name or item_name (stripped of color codes/formatting differences)
+        Text presetName = presetStack.get(DataComponentTypes.CUSTOM_NAME);
+        if (presetName == null) presetName = presetStack.get(DataComponentTypes.ITEM_NAME);
+        Text lotName = stack.get(DataComponentTypes.CUSTOM_NAME);
+        if (lotName == null) lotName = stack.get(DataComponentTypes.ITEM_NAME);
+
+        boolean presetHasCustomName = presetStack.get(DataComponentTypes.CUSTOM_NAME) != null
+                || presetStack.get(DataComponentTypes.ITEM_NAME) != null;
+        boolean lotHasCustomName = stack.get(DataComponentTypes.CUSTOM_NAME) != null
+                || stack.get(DataComponentTypes.ITEM_NAME) != null;
+
+        if (presetHasCustomName) {
+            if (!lotHasCustomName || presetName == null || lotName == null) return false;
+            String pName = presetName.getString().replaceAll("§.", "").trim();
+            String lName = lotName.getString().replaceAll("§.", "").trim();
+            return pName.equalsIgnoreCase(lName);
+        }
+
+        if (presetCustomData == null) {
+            // Plain vanilla item: match as long as the other stack isn't a custom-named/custom-data item
+            return !lotHasCustomName && lotCustomData == null;
+        }
+
+        // Fallback: displayName comparison
+        String pDisp = this.displayName != null ? this.displayName.replaceAll("§.", "").trim() : "";
+        String lDisp = stack.getName().getString().replaceAll("§.", "").trim();
+        return !pDisp.isEmpty() && pDisp.equalsIgnoreCase(lDisp);
     }
 }
