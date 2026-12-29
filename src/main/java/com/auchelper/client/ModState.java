@@ -29,6 +29,9 @@ public class ModState {
     public String abGroup = "NONE"; // "SAFE" or "FAST"
     public boolean hudEditing = false;
     public boolean pvpMode = false;
+    public boolean auctionHighlightEnabled = true;
+    public boolean autoApplyMinPrice = false; // false = Только показ, true = Сразу в ценник
+    public boolean auctionSettingsInitialized = true;
     public String sellKeyName = "Y";
     public int sellKeyCode = 89; // GLFW_KEY_Y
     
@@ -99,6 +102,14 @@ public class ModState {
                     this.abGroup = l.abGroup != null ? l.abGroup : "LEGACY"; // Existing users get LEGACY
                     this.hudEditing = l.hudEditing;
                     this.pvpMode = l.pvpMode;
+                    if (l.auctionSettingsInitialized) {
+                        this.auctionHighlightEnabled = l.auctionHighlightEnabled;
+                        this.autoApplyMinPrice = l.autoApplyMinPrice;
+                    } else {
+                        this.auctionHighlightEnabled = true;
+                        this.autoApplyMinPrice = false;
+                    }
+                    this.auctionSettingsInitialized = true;
                     this.sellKeyName = l.sellKeyName != null ? l.sellKeyName : "Y";
                     this.sellKeyCode = l.sellKeyCode != 0 ? l.sellKeyCode : 89;
                     this.searchKeyName = l.searchKeyName != null ? l.searchKeyName : "H";
@@ -125,6 +136,9 @@ public class ModState {
                     this.lastActiveTab = l.lastActiveTab;
                     if (l.itemDatabase != null) this.itemDatabase = l.itemDatabase;
                     this.mode = l.mode; this.pricePerItemInput = l.pricePerItemInput;
+                    if (deduplicateDatabase()) {
+                        this.save();
+                    }
                 }
             } catch (Exception e) {}
         } else {
@@ -187,4 +201,31 @@ public class ModState {
     public int parseInt(String s) { try { return Integer.parseInt(s.trim()); } catch (Exception e) { return 1; } }
     public void copyToClipboard(String t) { MinecraftClient.getInstance().keyboard.setClipboard(t); }
     public ItemPreset getMatchingPreset(ItemStack stack) { return itemDatabase.stream().filter(p -> p.matches(stack)).findFirst().orElse(null); }
+
+    public boolean deduplicateDatabase() {
+        boolean changed = false;
+        java.util.LinkedHashMap<String, ItemPreset> unique = new java.util.LinkedHashMap<>();
+        for (ItemPreset p : itemDatabase) {
+            if (p == null) { changed = true; continue; }
+            if (p.normalizeStoredData()) changed = true;
+            String key = p.getDeduplicationKey();
+            if (unique.containsKey(key)) {
+                // Keep the newer/later entry (override with latest price while preserving visibility/pos if set)
+                ItemPreset prev = unique.get(key);
+                if (!p.isVisible && prev.isVisible) {
+                    p.isVisible = true;
+                    p.x = prev.x;
+                    p.y = prev.y;
+                }
+                unique.put(key, p);
+                changed = true;
+            } else {
+                unique.put(key, p);
+            }
+        }
+        if (changed) {
+            itemDatabase = new ArrayList<>(unique.values());
+        }
+        return changed;
+    }
 }

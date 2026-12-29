@@ -1,8 +1,9 @@
 {
 	"required": true,
 	"package": "com.auchelper.mixin",
-	"compatibilityLevel": "JAVA_8",
-	"mixins": [
+	"compatibilityLevel": "JAVA_21",
+	"client": [
+		"HandledScreenMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1
